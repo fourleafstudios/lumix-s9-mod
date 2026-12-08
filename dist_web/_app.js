@@ -255,9 +255,10 @@ function makeUsbCdcTransport(){
     async open(){
       var dev = await usbOpen();                    /* 复用第 1 步的句柄 */
       if (!cdcFindEps(dev)) throw new Error("该设备没有可用的 CDC bulk 端点");
-      await dev.claimInterface(dev.configuration.interfaces.find(function(f){
+      var ifNum = dev.configuration.interfaces.find(function(f){
         return f.alternates.some(function(a){ return a.interfaceClass === 0xFF; });
-      }).interfaceNumber);
+      }).interfaceNumber;
+      try { await dev.claimInterface(ifNum); } catch (e){ /* 第 1 步已 claim，忽略 */ }
       polling = true;
       TRX_HOOK = feedRx;
       (async function(){
@@ -409,10 +410,18 @@ function feedRx(s){
 }
 
 async function swrite(s){
-  if (!port || !port.writable) throw new Error("串口未打开");
-  var w = port.writable.getWriter();
-  try { await w.write(new TextEncoder().encode(s)); }
-  finally { w.releaseLock(); }
+  /* 稳定路径：只要 WebSerial 的 port 在，就走和以前一模一样的写口。
+     桌面 Chrome/Edge、macOS、Linux 全在这条路上，行为一字未改。 */
+  if (port && port.writable){
+    var w = port.writable.getWriter();
+    try { await w.write(new TextEncoder().encode(s)); }
+    finally { w.releaseLock(); }
+    return;
+  }
+  /* 兜底：只有没有 WebSerial（安卓 Chrome）时才会到这里 —— 复用第 1 步
+     已经 claim 住的 04DA:2370 FF/A0/B0 bulk 端点。桌面永远走不到。 */
+  if (TRANSPORT && TRANSPORT.name === "usb-cdc") return TRANSPORT.write(s);
+  throw new Error("串口未打开");
 }
 
 function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
@@ -811,12 +820,14 @@ document.addEventListener("DOMContentLoaded", function(){
   /* ---- 第 2 步：ProRes ---- */
   $("btnSerialConnect").onclick = async function(){
     try {
-      await serialPick();
+      var t = await transportOpen();
       setSerialBadge(true);
-      say("serialMsg", "ok", "串口已连接。现在可以安装 ProRes 派发器。");
+      say("serialMsg", "ok", "串口已连接（" + (t.name === "webserial" ? "WebSerial" : "WebUSB CDC-ACM") +
+          "）。现在可以安装 ProRes 派发器。");
     } catch (e){ say("serialMsg", "err", e.message); log.err(e.message); }
   };
   $("btnSerialDisconnect").onclick = async function(){
+    await transportClose();
     await serialClose();
     say("serialMsg", "", "");
     log.info("串口已断开");
