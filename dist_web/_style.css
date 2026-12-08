@@ -94,3 +94,12 @@ pre.raw{background:#080b11;border:1px solid var(--line);border-radius:9px;paddin
 .mode-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .mode-list .chip{font-size:11.5px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:#0f1420;color:var(--dim);font-family:var(--mono)}
 .mode-list .chip b{color:#cfe3ff;font-weight:600}
+
+/* 多档一并导入 */
+.multi-box{margin-top:14px;border-top:1px dashed var(--line);padding-top:12px}
+.multi-slot{margin-top:10px}
+.multi-slot-h{font-size:11.5px;color:var(--dim);margin:8px 0 2px}
+#multiList .chip{cursor:pointer;display:inline-flex;align-items:center;gap:6px;background:#0f1420}
+#multiList .chip span{color:var(--dim);font-size:11px}
+#multiList .chip.on{border-color:var(--blue);color:#cfe3ff;background:#101c2e}
+#multiList .chip input{margin:0}

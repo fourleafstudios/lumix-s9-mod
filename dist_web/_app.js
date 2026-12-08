@@ -424,7 +424,7 @@ function setSerialBadge(on){
   b.textContent = on ? "已连接" : "未连接";
   document.getElementById("btnSerialConnect").disabled = on;
   document.getElementById("btnSerialDisconnect").disabled = !on;
-  ["btnInstallPlan", "btnVerify", "btnOneMode"].forEach(function(id){
+  ["btnInstallPlan", "btnVerify", "btnOneMode", "btnMultiAll", "btnMultiNone"].forEach(function(id){
     var e = document.getElementById(id);
     if (e) e.disabled = !on;
   });
@@ -1153,6 +1153,110 @@ function renderModeInfo(){
     '</div>';
 }
 
+
+/* ------------------------------------------ 多档一并导入（一个帧率一档） --- */
+function modeAddrMap(m){
+  var d = {}, i;
+  for (i = 0; i < m.addr.length; i++) d[m.addr[i]] = m.val[i];
+  return d;
+}
+function multiSelected(){
+  var box = $("multiList"), out = [];
+  if (!box) return out;
+  Array.prototype.forEach.call(box.querySelectorAll("input[type=checkbox]"), function(inp){
+    if (inp.checked) out.push(inp.value);
+  });
+  return out;
+}
+function analyzeMulti(names){
+  var maps = {}, i, key;
+  for (i = 0; i < names.length; i++) maps[names[i]] = modeAddrMap(S9.all[names[i]]);
+  var uniq = {}, order = [], conf = {};
+  for (i = 0; i < names.length; i++){
+    var mp = maps[names[i]];
+    for (key in mp){
+      if (!(key in uniq)){ uniq[key] = { v: mp[key], mod: names[i] }; order.push(key); }
+      else {
+        if (uniq[key].v !== mp[key]){
+          if (!conf[key]) conf[key] = { a: Number(key), mods: [uniq[key].mod], vals: [uniq[key].v] };
+          conf[key].mods.push(names[i]); conf[key].vals.push(mp[key]);
+        }
+        uniq[key] = { v: mp[key], mod: names[i] };
+      }
+    }
+  }
+  var cl = [], k2;
+  for (k2 in conf) cl.push(conf[k2]);
+  cl.sort(function(a, b){ return a.a - b.a; });
+  var slot = {}, slotClash = [];
+  for (i = 0; i < names.length; i++){
+    var sp = MODE_SPEC[names[i]] || {}, s = sp.menu || "（未标注）";
+    if (!slot[s]) slot[s] = [];
+    slot[s].push(sp.n || names[i]);
+  }
+  for (k2 in slot) if (slot[k2].length > 1) slotClash.push({ menu: k2, mods: slot[k2] });
+  var raw = 0;
+  for (i = 0; i < names.length; i++) raw += S9.all[names[i]].addr.length;
+  return { raw: raw, writes: order.length, conflicts: cl, slotClash: slotClash };
+}
+function multiInfoHtml(names, an){
+  if (!names.length) return "<div class=\"alert info\">勾选至少一档。</div>";
+  var bad = an.conflicts.length || an.slotClash.length;
+  var h = "<div class=\"alert " + (bad ? "warn" : "ok") + "\">" +
+    "已选 <b>" + names.length + "</b> 档 · 原始 " + an.raw + " 条 → 合并后 <b>" + an.writes + "</b> 条" +
+    "（去重 " + (an.raw - an.writes) + " 条，预计 " + (an.writes / S9.cps).toFixed(0) + " 秒）";
+  if (an.conflicts.length){
+    h += "<br />同址不同值 <b>" + an.conflicts.length + "</b> 处（以后勾选者为准）：";
+    for (var i = 0; i < Math.min(5, an.conflicts.length); i++){
+      var c = an.conflicts[i];
+      h += "<br /><code>0x" + hex9(c.a) + "</code> ← " + c.mods.join(" → ");
+    }
+    if (an.conflicts.length > 5) h += "<br />… 其余 " + (an.conflicts.length - 5) + " 处按同一规则覆盖";
+  } else {
+    h += "<br />地址级零冲突：所选档位可以同时驻留。";
+  }
+  if (an.slotClash.length){
+    h += "<br />同一原厂菜单槽被多档占用（只有最后下发的那档生效）：";
+    for (var j = 0; j < an.slotClash.length; j++)
+      h += "<br />· <code>" + an.slotClash[j].menu + "</code> ← " + an.slotClash[j].mods.join(" / ");
+  }
+  return h + "</div>";
+}
+function renderMultiList(){
+  var box = $("multiList");
+  if (!box) return;
+  var groups = {}, order = [];
+  S9.custom.forEach(function(m){
+    var sp = MODE_SPEC[m.name] || {}, key = sp.menu || "（未标注）";
+    if (!groups[key]){ groups[key] = []; order.push(key); }
+    groups[key].push(m);
+  });
+  var h = "";
+  order.forEach(function(slot){
+    h += "<div class=\"multi-slot\"><div class=\"multi-slot-h\">原厂档位 <code>" + slot + "</code></div><div class=\"mode-list\">";
+    groups[slot].forEach(function(m){
+      var sp = MODE_SPEC[m.name] || { n: m.name };
+      h += "<label class=\"chip\"><input type=\"checkbox\" value=\"" + m.name + "\" /> <b>" +
+           (sp.n || m.name) + "</b><span>" + (sp.out || "") + "</span></label>";
+    });
+    h += "</div></div>";
+  });
+  box.innerHTML = h;
+  box.onchange = function(){ updateMulti(); };
+}
+function updateMulti(){
+  var names = multiSelected(), an = analyzeMulti(names);
+  var info = $("multiInfo");
+  if (info) info.innerHTML = multiInfoHtml(names, an);
+  var link = linkReady();
+  ["btnMultiAll", "btnMultiNone", "btnMultiExport"].forEach(function(id){
+    var e = $(id); if (e) e.disabled = !names.length && id === "btnMultiExport";
+  });
+  var bI = $("btnMultiInstall");
+  if (bI) bI.disabled = !(link && names.length);
+  return { names: names, an: an };
+}
+
 function logBind(){
   log.bind($("logBox"));
 }
@@ -1183,6 +1287,7 @@ document.addEventListener("DOMContentLoaded", function(){
 
   renderPlans();
   renderModes();
+  renderMultiList();
 
   /* ---- 第 1 步：WebUSB ---- */
   $("btnUsbProbe").onclick = async function(){
@@ -1334,6 +1439,54 @@ document.addEventListener("DOMContentLoaded", function(){
     runPack([k], "拍摄模式 " + (sp.n || k), "modeMsg",
       "已下发 <b>" + (sp.n || k) + "</b>。机内先选 <code>" + (sp.menu || "对应原厂档位") +
       "</code>，再切到另一个画质档、切回目标档位一次，让传感器重读主 LUT 才生效。", null);
+  };
+
+
+  /* ---- 多档一并导入（一个帧率一档） ---- */
+  var multiPending = null;
+  function multiLabel(names){
+    return names.length + " 档合并（" + names.map(function(k){ return (MODE_SPEC[k] || {}).n || k; }).join(" + ") + "）";
+  }
+  $("btnMultiAll").onclick = function(){
+    Array.prototype.forEach.call($("multiList").querySelectorAll("input[type=checkbox]"), function(i){ i.checked = true; });
+    updateMulti();
+  };
+  $("btnMultiNone").onclick = function(){
+    Array.prototype.forEach.call($("multiList").querySelectorAll("input[type=checkbox]"), function(i){ i.checked = false; });
+    multiPending = null;
+    updateMulti();
+  };
+  $("btnMultiExport").onclick = function(){
+    var r = updateMulti();
+    if (!r.names.length) return;
+    try {
+      var built = buildLines(r.names);
+      var head = ["# S9 多档合并脚本（" + r.names.length + " 档）",
+                  "# 生成 " + new Date().toISOString(),
+                  "# 合并后 " + built.writes + " 条写入；同址以后出现者为准",
+                  "# 档位: " + r.names.join(", "), ""];
+      var body = built.lines.filter(function(l){ return /^(eq|ed) /.test(l); });
+      var txt = head.concat(body).join("\r\n") + "\r\n";
+      var blob = new Blob([txt], { type: "text/plain" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "S9_MULTI_" + r.names.length + "MODE.TXT";
+      document.body.appendChild(a); a.click(); a.remove();
+      say("multiMsg", "ok", "已导出 " + built.writes + " 条写入到 <code>" + a.download + "</code>。");
+    } catch (e){ say("multiMsg", "err", e.message); }
+  };
+  $("btnMultiInstall").onclick = function(){
+    var r = updateMulti();
+    if (!r.names.length) return;
+    var risky = r.an.conflicts.length || r.an.slotClash.length;
+    if (risky && multiPending !== r.names.join(",")){
+      multiPending = r.names.join(",");
+      say("multiMsg", "warn", "存在同址冲突或同槽占用（见上方分析）。<b>再点一次「合并安装所选」</b> 将按勾选顺序覆盖下发。");
+      return;
+    }
+    multiPending = null;
+    runPack(r.names, multiLabel(r.names), "multiMsg",
+      "多档已下发：每个用到的原厂档位各切进去一次，让传感器重读主 LUT。", null);
   };
 
   $("btnVerify").onclick = async function(){

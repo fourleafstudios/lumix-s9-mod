@@ -54,8 +54,19 @@ const ck = (n, c, e) => c ? (pass++, console.log("PASS " + n)) : (fail++, consol
   ck("S2 整页启动不抛异常", threw === null, threw && (threw.message + "\n" + (threw.stack || "").split("\n")[1]));
   ck("S3 第2步三张方案卡已渲染", els.planGrid && els.planGrid.children.length === 3,
      els.planGrid && ("cards=" + els.planGrid.children.length));
-  ck("S4 模式下拉已填充", els.modeSel && els.modeSel.children.length === 14,
+  ck("S4 模式下拉已填充", els.modeSel && els.modeSel.children.length === 15,
      els.modeSel && ("options=" + els.modeSel.children.length));
+  ck("S7 多档列表已渲染", /multi-slot/.test(String(els.multiList.innerHTML || "")),
+     "len=" + String(els.multiList.innerHTML || "").length);
+  var anA = ctx.analyzeMulti(["3kog_100p", "3kog_100p_exp"]);
+  ck("S8 等价档合并零冲突", anA && anA.conflicts.length === 0 && anA.writes > 0,
+     anA && ("conf=" + anA.conflicts.length + " writes=" + anA.writes));
+  var anB = ctx.analyzeMulti(["2kog_60p", "3kog_2880"]);
+  ck("S9 同址冲突被识别", anB && anB.conflicts.length === 85,
+     anB && ("conf=" + anB.conflicts.length));
+  var anC = ctx.analyzeMulti(["cs6k_25p", "3kog_100p"]);
+  ck("S10 零冲突组合可判定", anC && anC.conflicts.length === 0,
+     anC && ("conf=" + anC.conflicts.length));
   var cards = els.planGrid.children || [];
   var plans = cards.map(function(c){ return c.dataset && c.dataset.k; }).filter(Boolean);
   var selCards = cards.filter(function(c){ return String(c.className || "").indexOf("sel") >= 0; });

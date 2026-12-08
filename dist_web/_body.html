@@ -80,6 +80,20 @@
     <select id="modeSel"></select>
     <button id="btnOneMode" disabled>装这一档</button>
   </div>
+  <div class="multi-box">
+    <div class="inl">
+      <span>多档一并导入：</span>
+      <button id="btnMultiAll" disabled>全选</button>
+      <button id="btnMultiNone" disabled>清空</button>
+      <button id="btnMultiInstall" class="primary" disabled>合并安装所选</button>
+      <button id="btnMultiExport" disabled>导出合并 .TXT</button>
+    </div>
+    <p class="hint">一个帧率一档：勾选多个档位后一次下发。同一地址被多档写入时<b>后勾选的覆盖先勾选的</b>；同一原厂菜单槽只能留一档。点安装前会先做地址级冲突分析。</p>
+    <div id="multiList"></div>
+    <div id="multiInfo"></div>
+    <div id="multiMsg"></div>
+  </div>
+
   <div id="natMsg"></div>
 </section>
 

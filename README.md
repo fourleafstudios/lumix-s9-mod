@@ -4,7 +4,7 @@
 >
 > **https://wlxz-v.github.io/lumix-s9-mod/**
 >
-> Chrome / Edge / 安卓 Chrome 直接打开，四步走完：WebUSB 开串口 → WebSerial 注入 ProRes → 原生菜单 + 15 档（含 4:2:2） → 实时日志。
+> Chrome / Edge / 安卓 Chrome 直接打开，四步走完：WebUSB 开串口 → WebSerial 注入 ProRes → 原生菜单 + 15 档（含 4:2:2，可多档一并导入） → 实时日志。
 > 本地离线用 `启动网页激活器.bat`（Windows）/ `.command`（macOS）/ `-linux.sh`（Linux）/ `.sh`（Termux）。
 > 纯前端，无后端、无上传、无 CDN 依赖；全部补丁字来自 `tools/mlprores.py` 与 `tools/mls9txt.py`，构建期逐字节比对。
 

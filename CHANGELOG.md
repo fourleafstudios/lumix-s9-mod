@@ -1,5 +1,14 @@
 ## 2026-12-08 · 修复「连接并只读校验」在设备已进串口时报「找不到兼容设备」
 
+## 2026-12-09 · 网页激活器新增「多档一并导入（一个帧率一档）」
+
+- 第 3 步多选区：按原厂档位分组的勾选列表（`#multiList`）+ 全选/清空/合并安装/导出合并 .TXT（`#btnMultiAll` / `#btnMultiNone` / `#btnMultiInstall` / `#btnMultiExport`）。
+- `_app.js` 新增 `modeAddrMap` / `multiSelected` / `analyzeMulti` / `multiInfoHtml` / `renderMultiList` / `updateMulti`：逐地址合并，报「原始→合并条数、去重数、预计秒数、同址不同值明细、同槽占用组」。
+- 冲突>0 或同槽重复时需二次点击「合并安装所选」才下发（明示后者覆盖前者）；零冲突时直接下发并提示可同时驻留。
+- 导出功能生成 `S9_MULTI_<N>MODE.TXT`（`eq <va9> <qword>`），复用 `buildLines` 的合并结果。
+- `_body.html` / `_style.css` / `index.html` 同步（内联 CSS + 内联脚本 90105B，node --check OK），`dist_s9_web.zip` 重打包。
+- `_dom_smoke2.js` 扩到 15 项：S4 改为 15 档，新增 S7 多档列表渲染、S8 等价档零冲突、S9 同址冲突=85、S10 零冲突组合；`node _dom_smoke2.js` → 15 pass / 0 fail。
+
 ## 2026-12-09 · X422_4K_OG_50p 上激活器（网页 + 文件）
 
 - `tools/mls9txt.py` `_mode_table()` 纳入 `mlmode_s9_422_exp.EXPERIMENTAL_MODES`，`build_mode("x422_4k_og_50p")` 可直接编译（23 行 / 690B）。
