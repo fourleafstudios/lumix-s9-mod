@@ -54,3 +54,4 @@
 - `mls9emmcd.py` — eMMC 持久化载荷生成器（实验性）：stub/glue 自研，install-2..5 FNV 链重算；`build` 出 dist_emmc/，`selftest` 4 段含 unicorn 端到端仿真。见 docs/10。
 
 - `mls9keep.py` — S9 长效保持：生成 `A:\S9KEEP.DAT` 快照 + boot 阶段回放载荷，承载在 `mls9emmcd` 的 7 步 eMMC 链上。`build` / `verify` / `selftest`（7 段）。G5 闭环：`p1` 探针链 / `p2` 真链+快照 / `g5` 六条可逆性判定 / `sectors` 七个回滚扇区 / `backup` ARM64 备份桩计划 / `stage` 平铺到 U 盘。见 docs/14、docs/15。
+| `mls9upd.py` | 官方 .UPD 准备与核验（只读）：`fetch` 官网取包路径与两个坑 / `verify` magic·机型·BCD·大小·指纹 / `inspect` 列出 updater 会写哪些分区，G5 闭环前置 |

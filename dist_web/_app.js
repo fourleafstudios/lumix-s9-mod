@@ -230,21 +230,33 @@ function say(id, cls, html){
 var TRANSPORT = null, TRX_HOOK = null;
 var CDC_TX_EP = null, CDC_RX_EP = null;
 
+/* 找一对 bulk 端点当 CDC 数据通路。
+   第一轮只认 FF/A0/B0（服务模式下厂商接口自带的 bulk 对）；
+   找不到就退化成「任意带一进一出 bulk 的 alternate」——真·CDC 串口模式
+   04DA:FFFE 走的是 CDC-DATA 接口（class 0x0A），原实现只认 FF/A0/B0
+   会直接报「没有可用的 CDC bulk 端点」。 */
 function cdcFindEps(dev){
+  CDC_TX_EP = null; CDC_RX_EP = null;
   var ifs = dev.configuration.interfaces, i, j, k, alt, eps, ep;
-  for (i = 0; i < ifs.length; i++)
-    for (j = 0; j < ifs[i].alternates.length; j++){
-      alt = ifs[i].alternates[j];
-      if (alt.interfaceClass === 0xFF && alt.interfaceSubclass === 0xA0 && alt.interfaceProtocol === 0xB0){
+  function scan(matchAlt){
+    for (i = 0; i < ifs.length; i++)
+      for (j = 0; j < ifs[i].alternates.length; j++){
+        alt = ifs[i].alternates[j];
+        if (!matchAlt(alt)) continue;
         eps = alt.endpoints || [];
         for (k = 0; k < eps.length; k++){
           ep = eps[k];
           if (ep.type !== "bulk") continue;
-          if (ep.direction === "out") CDC_TX_EP = ep.endpointNumber;
-          if (ep.direction === "in")  CDC_RX_EP = ep.endpointNumber;
+          if (ep.direction === "out" && CDC_TX_EP === null) CDC_TX_EP = ep.endpointNumber;
+          if (ep.direction === "in"  && CDC_RX_EP === null) CDC_RX_EP = ep.endpointNumber;
         }
       }
-    }
+  }
+  scan(function(a){ return a.interfaceClass === 0xFF && a.interfaceSubclass === 0xA0 && a.interfaceProtocol === 0xB0; });
+  if (CDC_TX_EP === null || CDC_RX_EP === null){
+    CDC_TX_EP = null; CDC_RX_EP = null;
+    scan(function(a){ return a.endpoints && a.endpoints.length > 0; });
+  }
   return CDC_TX_EP !== null && CDC_RX_EP !== null;
 }
 
@@ -253,11 +265,19 @@ function makeUsbCdcTransport(){
   return {
     name: "usb-cdc",
     async open(){
-      var dev = await usbOpen();                    /* 复用第 1 步的句柄 */
+      /* 优先复用第 1 步已打开的服务模式句柄；相机已经在真·CDC 模式时，
+         usbOpen 会抛带 cdcDevice 的错，这里退回去用那个句柄。 */
+      var dev = null;
+      try { dev = await usbOpen(); }
+      catch (e){
+        if (e && e.cdcDevice) dev = e.cdcDevice;
+        else throw e;
+      }
       if (!cdcFindEps(dev)) throw new Error("该设备没有可用的 CDC bulk 端点");
       var ifNum = dev.configuration.interfaces.find(function(f){
         return f.alternates.some(function(a){ return a.interfaceClass === 0xFF; });
-      }).interfaceNumber;
+      });
+      ifNum = ifNum ? ifNum.interfaceNumber : 0;
       try { await dev.claimInterface(ifNum); } catch (e){ /* 第 1 步已 claim，忽略 */ }
       polling = true;
       TRX_HOOK = feedRx;
@@ -335,6 +355,17 @@ async function serialPick(){
   if (!serialSupported()) throw new Error("当前环境不支持 WebSerial（需要桌面版 Chrome / Edge，或安卓 Chrome + localhost / HTTPS）");
   if (port && port.readable) return port;
   var ports = await navigator.serial.getPorts();
+  /* 有多个已授权口时，挑 04DA:FFFE 那个相机串口，而不是盲取第一个
+     （电脑上常年挂着别的 USB 串口设备时，取第一个会连错）。 */
+  if (ports.length > 1){
+    var camera = null, k, info;
+    for (k = 0; k < ports.length; k++){
+      info = ports[k].getInfo ? ports[k].getInfo() : null;
+      if (info && (info.usbVendorId === USB_VID || info.usbProductId === USB_PID_CDC)){ camera = ports[k]; break; }
+    }
+    if (camera) ports = [camera];
+    else log.warn("已授权的串口里没看到 04DA:FFFE，取第一个");
+  }
   port = ports.length ? ports[0] : await navigator.serial.requestPort();
   await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none", bufferSize: 4096 });
   log.ok("串口已打开 @115200 8N1");
@@ -446,7 +477,40 @@ var dataHook = null;
 
 /* ---------------------------------------------------------------- WebUSB --- */
 var USB_VID = 0x04DA, USB_PID = 0x2370;
+/* 04DA:2370 = 服务模式（FF/A0/B0 厂商接口，能读写 RAM/EEPROM）
+   04DA:FFFE = CDC-ACM 串口模式（相机已进串口，只有一个数据接口，没有厂商接口）
+   第 1 步「只读校验」在两种模式下都应该能认到设备；只是串口模式下
+   没有 FF/A0/B0，读不到型号/寄存器，所以只做「识别 + 提示」，不假装校验成功。 */
+var USB_PID_CDC = 0xFFFE;
 var usbDev = null;
+
+/* 在已授权设备里挑相机：优先服务模式，退而取串口模式 */
+async function usbPickGranted(want){
+  var devs = await navigator.usb.getDevices(), i, svc = null, cdc = null;
+  for (i = 0; i < devs.length; i++){
+    var d = devs[i];
+    if (d.vendorId !== USB_VID) continue;
+    if (d.productId === USB_PID) svc = svc || d;
+    else if (d.productId === USB_PID_CDC) cdc = cdc || d;
+  }
+  if (want === "service") return svc;
+  if (want === "cdc") return cdc;
+  return svc || cdc;
+}
+
+/* 设备上有没有 FF/A0/B0 厂商接口（== 能不能走第 1 步的寄存器读写） */
+function hasVendorIf(dev){
+  try {
+    var ifs = dev.configuration.interfaces, j, k;
+    for (j = 0; j < ifs.length; j++)
+      for (k = 0; k < ifs[j].alternates.length; k++){
+        var a = ifs[j].alternates[k];
+        if (a.interfaceClass === 0xFF && a.interfaceSubclass === 0xA0 && a.interfaceProtocol === 0xB0)
+          return { num: ifs[j].interfaceNumber, alt: a.alternateSetting };
+      }
+  } catch (e) {}
+  return null;
+}
 
 function pktShort(cmd){
   var b = new Uint8Array(16), i, s = 0;
@@ -494,25 +558,35 @@ function sumOk(buf){
          buf[0] === 0x08 && buf[1] === 0x00 && buf[2] === 0xFF;
 }
 
+/* 打开相机的 FF/A0/B0 厂商接口。只认服务模式 04DA:2370：
+   串口模式 04DA:FFFE 上没有厂商接口，调用方要用 usbPickGranted("cdc") 单独处理。 */
 async function usbOpen(){
   if (!usbSupported()) throw new Error("当前环境不支持 WebUSB（需要桌面 Chrome / Edge，或安卓 Chrome + localhost / HTTPS）");
   if (usbDev && usbDev.opened) return usbDev;
-  var devs = await navigator.usb.getDevices();
-  var dev = null, i;
-  for (i = 0; i < devs.length; i++)
-    if (devs[i].vendorId === USB_VID && devs[i].productId === USB_PID) { dev = devs[i]; break; }
-  if (!dev) dev = await navigator.usb.requestDevice({ filters: [{ vendorId: USB_VID, productId: USB_PID }] });
+  var dev = await usbPickGranted("service");
+  if (!dev){
+    /* 没授权过服务模式：把两种模式一起列进过滤器，让用户一次就能选中相机 */
+    try {
+      dev = await navigator.usb.requestDevice({ filters: [
+        { vendorId: USB_VID, productId: USB_PID },
+        { vendorId: USB_VID, productId: USB_PID_CDC }
+      ] });
+    } catch (e){
+      if (e && e.name === "NotFoundError")
+        throw new Error("没有找到兼容设备：确认相机已用 USB-C 连上，且已按第 1 步的说明进入服务模式（设备管理器里应出现 04DA:2370）。如果设备管理器显示的是 04DA:FFFE，说明相机已经在串口模式——直接用第 2 步的「连接串口」即可，不需要再做第 1 步。");
+      throw e;
+    }
+  }
+  if (dev.productId === USB_PID_CDC){
+    /* 相机已在串口模式：认到了，但没有厂商接口 */
+    var e2 = new Error("CDC_MODE");
+    e2.cdcDevice = dev;
+    throw e2;
+  }
   await dev.open();
   if (dev.configuration === null) await dev.selectConfiguration(1);
-  var ifs = dev.configuration.interfaces, j, k, found = null;
-  for (j = 0; j < ifs.length && !found; j++)
-    for (k = 0; k < ifs[j].alternates.length; k++){
-      var alt = ifs[j].alternates[k];
-      if (alt.interfaceClass === 0xFF && alt.interfaceSubclass === 0xA0 && alt.interfaceProtocol === 0xB0){
-        found = { num: ifs[j].interfaceNumber, alt: alt.alternateSetting }; break;
-      }
-    }
-  if (!found) throw new Error("未找到 04DA:2370 的 FF/A0/B0 接口——确认相机在服务模式");
+  var found = hasVendorIf(dev);
+  if (!found) throw new Error("设备 04DA:2370 上没有 FF/A0/B0 厂商接口——确认相机在服务模式，而不是已被别的程序（LUMIX Tether 等）占用");
   try { await dev.claimInterface(found.num); } catch (e){ /* 已占有时忽略 */ }
   try { await dev.selectAlternateInterface(found.num, found.alt); } catch (e){}
   usbDev = dev;
@@ -838,7 +912,7 @@ document.addEventListener("DOMContentLoaded", function(){
   /* ---- 第 1 步：WebUSB ---- */
   $("btnUsbProbe").onclick = async function(){
     try {
-      say("usbMsg", "info", "正在连接 04DA:2370 并只读校验…");
+      say("usbMsg", "info", "正在连接相机并只读校验…");
       var st = await usbProbe();
       $("usbGrid").classList.remove("hide");
       $("kvModel").textContent = st.model;
@@ -853,7 +927,24 @@ document.addEventListener("DOMContentLoaded", function(){
       else if (st.live === 1) say("usbMsg", "ok", "RAM 9340 已经是 1 —— 串口已开启，保持开机拔插线即可进第 2 步。");
       else say("usbMsg", "ok", "只读校验通过。点下一步写入 <code>RAM 9340=1</code>。");
       log.ok("只读校验通过：model=" + st.model + " live=" + st.live);
-    } catch (e){ say("usbMsg", "err", e.message); log.err(e.message); }
+    } catch (e){
+      /* 相机已在串口模式：认到设备了，但没有厂商接口读寄存器。
+         这种情况不该报「找不到兼容设备」，而该明确告诉用户直接去第 2 步。 */
+      if (e && e.cdcDevice){
+        var cd = e.cdcDevice;
+        say("usbMsg", "warn",
+          "已识别到相机，但它现在处于 <b>CDC 串口模式</b>（04DA:FFFE），没有 FF/A0/B0 厂商接口，" +
+          "所以读不到型号和 9340 寄存器。<br />" +
+          "<b>这不用修，也不用退服务模式</b>——第 1 步的目的是开串口，而串口已经开着了。" +
+          "直接去第 2 步点「连接串口」，选那个 COM 口（04DA:FFFE）继续。");
+        log.warn("相机处于 CDC 串口模式（04DA:FFFE）：跳过只读校验，可直接进第 2 步");
+        return;
+      }
+      var msg = (e && e.message) || String(e);
+      if (/NotFoundError|No device selected|找不到/.test(msg))
+        msg = "没有选中设备（弹窗被取消或没有勾选相机）。请再点一次，在弹窗里选中 04DA:2370。";
+      say("usbMsg", "err", msg); log.err(msg);
+    }
   };
 
   $("btnUsbEnable").onclick = async function(){

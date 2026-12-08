@@ -1,3 +1,42 @@
+## 2026-12-08 · 修复「连接并只读校验」在设备已进串口时报「找不到兼容设备」
+
+**现象**：相机已经通过 `RAM 9340=1` 进入 CDC 串口模式（设备管理器显示 `04DA:FFFE`），
+此时再点第 1 步的「连接并只读校验」，浏览器弹「找不到兼容设备」。
+
+**原因**：`usbOpen()` 的 `requestDevice` 过滤器只写了 `04DA:2370`。设备一旦变成 `04DA:FFFE`，
+WebUSB 的过滤器就匹配不上，Chrome 直接把弹窗内容过滤成空，报 `NotFoundError`。
+就算勉强选到 `FFFE`，`hasVendorIf` 也找不到 FF/A0/B0 接口（那是 CDС 数据接口，class `0x0A`），
+仍然走不通。
+
+**修法（`dist_web/_app.js`）**
+
+- 新增 `USB_PID_CDC = 0xFFFE`；`usbPickGranted(want)` 在已授权设备里按「服务模式优先、串口模式兜底」挑选。
+- `usbOpen()`：`requestDevice` 过滤器同时列 `2370` 与 `FFFE`，一次弹窗就能选中相机；
+  选到 `FFFE` 时抛带 `cdcDevice` 的错，而不是笼统失败。`NotFoundError` 换成可执行的中文提示。
+- `btnUsbProbe` 的 catch 识别 `cdcDevice`：识别到设备 → 提示「已处于 CDC 串口模式（04DA:FFFE），
+  没有厂商接口读寄存器，这不用修，直接去第 2 步连串口」；弹窗被取消 → 明确说「没有勾选相机」。
+- `cdcFindEps()` 两轮扫描：先认 `FF/A0/B0` 的 bulk 对，找不到再退化成「任意一进一出 bulk」，
+  兼容真·CDC 模式的 `CDC-DATA`（class `0x0A`）接口，不再误报「没有可用的 CDC bulk 端点」。
+- `serialPick()` 在多个已授权串口里优先挑 `04DA:FFFE`，避免连到电脑上别的 USB 串口设备。
+- `makeUsbCdcTransport().open()` 在拿到 CDC 设备时正确取接口号（原实现在非 `0xFF` 类接口上会 `undefined.interfaceNumber`）。
+
+`dist_web/index.html` 重新内联（63881 字节），`dist_s9_web.zip` 同步；`docs/08` 补充 `FFFE` 情形说明。
+
+---
+
+## [v1.7.1] - 2026-12-08
+
+### 新增
+- `tools/mls9upd.py`：官方 `.UPD` 准备与核验（只读，不刷写）。
+  - `fetch`：官网支持页取包路径、Referer ACL 403 坑、已知原包 md5/sha256。
+  - `verify`：magic / 机型 MC8259 / 版本 BCD(u16@0x1C) / encMode / payload 区间 /
+    头部 CRC / ECDSA 段 / 55 分区统计（blocks 以 64KiB 计）/ 大小与哈希命中已知原包。
+  - `inspect`：列出 updater 会写的分区，说明 program / compress_pr 覆盖载荷扇区，
+    即 G5「官方包能否覆盖载荷态」的前置条件。
+
+### 修复
+- `verify` 的 BCD 由 u32@0x1C 改为 u16@0x1C（原读出 0x2100210）。
+- 分区合计由未乘 64KiB 的裸 blocks 改为字节数，并与 payload 长度对照。
 ## 2026-12-08 · 下架 2.4K Open Gate（存在恶性 bug）
 
 **下架**：`24k_og_100p`（S11 / 2.4K Open Gate 2400×1600 @ 100.00p）从稳定路径整体移除。

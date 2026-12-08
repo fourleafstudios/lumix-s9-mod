@@ -509,6 +509,7 @@ def main() -> int:
         p.add_argument("target", help="蓝图编号 E1..E10 或 mlmode_s9 模式名")
         p.add_argument("--port", default=None)
         p.add_argument("--with-lv", action="store_true")
+        p.add_argument("--no-lv", action="store_false", dest="with_lv", help="禁用 LV 钩子（默认即禁用，兼容参数）")
         if action == "install":
             p.add_argument("--dry-run", action="store_true")
         p.set_defaults(fn=lambda a, act=action: cmd_proxy(act, a))
