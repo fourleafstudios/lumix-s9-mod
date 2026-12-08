@@ -1495,9 +1495,11 @@ function updateMulti(){
   var info = $("multiInfo");
   if (info) info.innerHTML = multiInfoHtml(names, an);
   var link = linkReady();
-  ["btnMultiAll", "btnMultiNone", "btnMultiExport"].forEach(function(id){
-    var e = $(id); if (e) e.disabled = !names.length && id === "btnMultiExport";
+  ["btnMultiAll", "btnMultiNone"].forEach(function(id){
+    var e = $(id); if (e) e.disabled = false;
   });
+  var bE0 = $("btnMultiExport");
+  if (bE0) bE0.disabled = !names.length;
   var bI = $("btnMultiInstall");
   if (bI) bI.disabled = !(link && names.length);
   return { names: names, an: an };
