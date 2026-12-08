@@ -14,6 +14,7 @@
 | [`mlservice.py`](mlservice.py) / [`mlusb.py`](mlusb.py) | 服务模式 | 冷机服务模式 USB (`04DA:2370`) 写 RAM `9340=1` 开启临时串口 |
 | [`mls9txt.py`](mls9txt.py) | **SD 卡载荷** | 文本脚本生成器（取代 `mls9c1.py`）：`build --preset daily|menu|base --mode <key> --all` / `verify` / `list` / `push --files` / `run --file --wait --check`，产物 `dist_txt_card/` |
 | [`mlbin.py`](mlbin.py) | 容器库 | S9C1 载荷容器格式编码/解码（**已证伪，保留作历史参考**：相机 `script` 是行导向文本解释器，不认二进制容器） |
+| [`webgen/_emit_payload.py`](webgen/_emit_payload.py) | **网页载荷** | 从 `mlprores.py` / `mls9txt.py` / `mlmode_s9.py` 导出 schema 10 JSON（deflate-raw + base64），构建期逐模块校验；产物 `dist_web/payload.js` |
 | [`mls9c1.py`](mls9c1.py) | 旧方案（废弃） | S9C1 二进制载荷编译器 + 两阶段 MDP 套件生成器，被 `mls9txt.py` 取代 |
 
 ## 二、量化验收分析工具（`analysis/`）

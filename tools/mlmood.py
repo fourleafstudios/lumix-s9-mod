@@ -222,6 +222,8 @@ def cmd_preflight(args) -> int:
 def cmd_list(args) -> int:
     print("=== lumix-s9-mod 能力清单 (14 档 / 5 大方向：13 真机 PASS + 1 待实拍) ===")
     print("    色度采样: S2-S13 只能选 10-bit HEVC 4:2:0 (选 4:2:2 -> 取景冻死/停录) | S0b 只有 4:2:2 (ProRes 422/HQ, All-Intra) | S1 与采样无关")
+    print("    机内画质对照: 3K/2K OG 60p -> MOV 4K(3840x2160) 50p | 100/120p OG/3K -> MOV FHD 100.00p/119.88p 150M (100p 要 PAL) | 6K CS -> MOV 6K 25p | 4K CS/XPan -> MOV 4K/C4K 25p 或 50p")
+    print("    完整对照表: README 的「拍什么档 -> 机内画质选哪条」")
     for sid, info in VERIFIED_STAGES.items():
         print(f"\n  [{sid}] ({info['track']})")
         print(f"      说明: {info['desc']}")

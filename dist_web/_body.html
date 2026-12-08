@@ -1,0 +1,126 @@
+<div class="wrap">
+<header>
+  <h1>LUMIX DC-S9 (FW 0210) 网页激活器</h1>
+  <p class="sub">第 1 步 WebUSB 开临时 RAM 串口 · 第 2 步 WebSerial 注入 ProRes 422 智能派发器 · 第 3 步原生菜单解锁与 15 档模式</p>
+  <div class="badges">
+    <span class="badge ok">100% 纯 RAM · 零闪存 / 零 EEPROM 写入</span>
+    <span class="badge b">Windows / macOS / Linux / Android Chrome · Edge</span>
+    <span class="badge red">仅 DC-S9 FW 0210</span>
+  </div>
+</header>
+
+<div id="envBanner"></div>
+
+<section class="card">
+  <h2><span class="step-num">1</span>纯原厂裸机：开启临时 RAM 调试串口（WebUSB · 04DA:2370）</h2>
+  <p class="hint">相机已是串口模式（<code>04DA:FFFE</code> / <code>COMx</code> / <code>/dev/ttyACM*</code>）可跳过本步，直接到第 2 步。本步只写 RAM 字 <code>9340=1</code>，关机即复原。</p>
+  <div class="prep-grid">
+    <div class="prep-item"><div class="prep-num">1</div><div class="prep-title">拔线并关机</div>
+      <p class="prep-desc">拔掉 USB-C 线，电源拨到 OFF。</p></div>
+    <div class="prep-item"><div class="prep-num">2</div><div class="prep-title">组合键进服务模式</div>
+      <p class="prep-desc">按住背面 <code>回放 + AF-ON + 方向下</code> → 拨开机 → 松手。</p></div>
+    <div class="prep-item"><div class="prep-num">3</div><div class="prep-title">插 USB 3.0 数据线</div>
+      <p class="prep-desc">必须是数据线；安卓需开 OTG。USB 2.0 链路会被固件拒绝（端点包长不符）。</p></div>
+  </div>
+  <div class="btn-row">
+    <button id="btnUsbProbe" class="blue">连接并只读校验</button>
+    <button id="btnUsbEnable" class="primary" disabled>写入 RAM 9340=1 开启串口</button>
+    <button id="btnUsbDisable" disabled>还原 RAM 9340=0</button>
+  </div>
+  <div id="usbMsg"></div>
+  <div class="kv-grid hide" id="usbGrid">
+    <div class="kv"><div class="k">机型识别 CMD 0x02</div><div class="v" id="kvModel">-</div></div>
+    <div class="kv"><div class="k">USB 链路速率</div><div class="v" id="kvSpeed">-</div></div>
+    <div class="kv"><div class="k">RAM 实时 9340</div><div class="v" id="kvLive">-</div></div>
+    <div class="kv"><div class="k">EEPROM 0x10 / 0x11 存档</div><div class="v" id="kvSave">-</div></div>
+    <div class="kv"><div class="k">固件块 CBW 0xA3</div><div class="v" id="kvFw">-</div></div>
+    <div class="kv"><div class="k">接口 / 端点</div><div class="v" id="kvEp">-</div></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2><span class="step-num">2</span>连接相机串口并注入 ProRes（WebSerial · 115200 8N1）</h2>
+  <div class="btn-row">
+    <button id="btnSerialConnect" class="blue">连接相机串口</button>
+    <button id="btnSerialDisconnect" disabled>断开</button>
+    <span id="serialBadge" class="badge">未连接</span>
+  </div>
+  <div id="serialMsg"></div>
+  <div class="policy-grid" id="policyGrid"></div>
+  <div class="inl">
+    <label><input type="checkbox" id="chk4k" checked /> 同时解锁 FHD + UHD 4K + C4K（Bank-7 单指令补丁 <code>0x11F0ED7FC</code>）</label>
+  </div>
+  <div class="btn-row">
+    <button id="btnInstall" class="primary" disabled>一键安装并校验 ProRes（纯 RAM）</button>
+    <button id="btnToggleLevel" disabled>切换 422 / 422 HQ</button>
+    <button id="btnStatusPro" disabled>读取实时状态</button>
+    <button id="btnUninstall" class="danger" disabled>卸载（还原原厂）</button>
+  </div>
+  <div class="progress-wrap" id="progWrap"><div class="progress-bar" id="progBar"></div></div>
+  <div id="proMsg"></div>
+  <div class="kv-grid hide" id="proGrid">
+    <div class="kv"><div class="k">Hook @ 0x11C774A20</div><div class="v" id="kvHook">-</div></div>
+    <div class="kv"><div class="k">4K Bank-7 @ 0x11F0ED7F8</div><div class="v" id="kv4k">-</div></div>
+    <div class="kv"><div class="k">当前等级 CTL+0x04</div><div class="v" id="kvLevel">-</div></div>
+    <div class="kv"><div class="k">最近命中 / 映射</div><div class="v" id="kvHits">-</div></div>
+  </div>
+  <div id="mapTable"></div>
+</section>
+
+<section class="card">
+  <h2><span class="step-num">3</span>原生菜单解锁与 15 档拍摄模式（SD 卡文本脚本）</h2>
+  <p class="hint">这些包通过 <code>script</code> 命令下发，先写 SD 卡再执行。装完必须<strong>拔掉 USB 线</strong>，再切一次 PAL/NTSC 或切一次录制格式刷新菜单。</p>
+  <div class="btn-row">
+    <button id="btnDaily" class="primary" disabled>装日常包（ProRes + All-Intra + 0 降噪）</button>
+    <button id="btnMenuOnly" disabled>只装菜单表</button>
+    <button id="btnVerify" disabled>核对全部站点</button>
+  </div>
+  <div class="inl">
+    <span>单档模式：</span>
+    <select id="modeSel"></select>
+    <button id="btnOneMode" disabled>装这一档</button>
+  </div>
+  <div id="natMsg"></div>
+</section>
+
+<section class="card">
+  <h2><span class="step-num">4</span>协议日志</h2>
+  <div class="btn-row"><button id="btnClearLog">清空日志</button><button id="btnCopyLog">复制全文</button></div>
+  <div class="log-box" id="logBox"></div>
+</section>
+
+<details class="faq">
+  <summary>多平台连接排查与 FAQ</summary>
+  <div class="faq-grid">
+    <div class="faq-box"><h3>安卓手机 / 平板（Chrome · Edge）</h3>
+      • 无需装 App：第 1 步走 WebUSB（<code>04DA:2370</code>）。<br />
+      • 扫不到设备：① 打开系统「OTG 连接」；② 服务模式要求 USB 3.0 SuperSpeed，别用纯充电线；③ C-to-C 直连容易被 PD 协商成反向充电，改用「USB 3.0 C-to-A OTG 转接头 + 电脑已验证的 A-to-C 线」。<br />
+      • 第 2 步安卓 Chrome 没有 WebSerial，页面会<b>自动改走 WebUSB CDC-ACM</b>（复用第 1 步的同一句柄），点「获取串口」等价于点「连接通路」。<br />
+      • 如果第 1 步之后拔插过数据线，浏览器会把设备句柄置为失效，重新点一次「连接并只读校验」即可。</div>
+    <div class="faq-box"><h3>Windows 电脑（Chrome · Edge）</h3>
+      • 第 1 步需要 <code>04DA:2370</code> 绑定 WinUSB。若提示「无兼容设备」，用 <a href="https://zadig.akeo.ie/" target="_blank" style="color:#7db4ff">Zadig</a> → List All Devices → 选中 04DA:2370 → WinUSB → Replace Driver，然后拔插一次。<br />
+      • 千万别替换 <code>04DA:FFFE</code> 的 usbser 串口驱动，否则第 2 步的 COM 口会消失。<br />
+      • 第 2 步用系统原生 COM 口（WebSerial），不用驱动。</div>
+    <div class="faq-box"><h3>macOS（Intel / Apple Silicon）</h3>
+      • 装 Chrome 或 Edge，打开本页即可，<b>不需要任何驱动</b>。<br />
+      • macOS 的 CDC-ACM 由系统自带的 <code>AppleUSBCDCACMControl</code> 接管，Chrome 直接通过 WebSerial 拿到串口，不用装 kext。<br />
+      • 报 <code>Failed to open serial port</code>：先<b>完全退出</b> LUMIX Tether、照片、Lightroom、OBS（它们会持有 04DA 设备）。<br />
+      • 首次连接若弹「允许访问 USB 设备」，务必点允许；之后在「系统设置 → 隐私与安全性」里可复查。</div>
+    <div class="faq-box"><h3>Linux / ChromeOS</h3>
+      • Chrome / Edge 打开本页，无需驱动。<br />
+      • 串口没权限：<code>sudo usermod -aG dialout $USER</code>，注销重登；或直接让第 2 步也走 WebUSB（页面自动选择）。<br />
+      • udev 规则（可选，免每次确认）：<code>SUBSYSTEM=="usb", ATTR{idVendor}=="04da", MODE="0666"</code> 写进 <code>/etc/udev/rules.d/99-lumix.rules</code>，再 <code>sudo udevadm control --reload</code>。</div>
+    <div class="faq-box"><h3>为什么不支持 iOS / Safari / Firefox</h3>
+      • 这三者都不提供 WebUSB 与 WebSerial，页面拿不到 USB 相机。请用安卓 Chrome / Edge 或桌面 Chrome / Edge。</div>
+    <div class="faq-box"><h3>安全性</h3>
+      • 全部写入都在 DRAM：<code>0x11E5AA400</code> 起的 scratch 区、<code>0x11C774A20</code> 的 hook qword、<code>0x11F0ED7F8</code> 的 Bank-7 门槛。<br />
+      • 页面内置硬护栏，任何落进 EEPROM 窗口 <code>0x10F810000..0x10F9163FF</code> 的写入会直接抛错并中止。<br />
+      • 真正断电即 100% 原厂，拔卡不等于复原。</div>
+    <div class="faq-box"><h3>卡加载（半成品）</h3>
+      • SD 卡不会被原厂启动链扫描，卡上脚本必须由人触发一次。想完全免电脑只有改 eMMC loader 一条路，不可逆、写错变砖、固件升级即失效，本页不做。<br />
+      • 卡部分当前形态：<code>script</code> 行导向解释器 + 文本脚本，二进制容器（S9C1 + FNV + ARM64 字节码）已被真机证伪。</div>
+  </div>
+</details>
+
+<p class="foot">纯前端 · 无后端 · 无上传 · 所有补丁字来自 tools/mlprores.py 与 tools/mls9txt.py<br />DC-S9 FW 0210 · 仅供自有设备实验</p>
+</div>

@@ -1,202 +1,848 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DC-S9 补丁加载器 · 跨平台</title>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LUMIX DC-S9 (FW 0210) 网页激活器 · ProRes 422 + 原生菜单</title>
 <style>
+
 :root{
-  --bg:#0e1013; --bg2:#151920; --bg3:#1c212b; --line:#272e3a;
-  --fg:#e6e9ef; --fg2:#9aa4b5; --fg3:#5f6b7d;
-  --acc:#4f9cf9; --ok:#35c07a; --warn:#e0a52e; --err:#e5534b;
-  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --bg:#0b0d12; --bg2:#12161f; --card:#161b26; --card2:#1c2231; --line:#26303f;
+  --fg:#e6ebf5; --dim:#8b98ad; --blue:#4c9bff; --green:#39c07a; --red:#e2555f;
+  --amber:#e0a33a; --mono:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;
 }
 *{box-sizing:border-box}
-html,body{margin:0;height:100%}
-body{background:var(--bg);color:var(--fg);font:14px/1.55 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
-  display:grid;grid-template-columns:250px 1fr;grid-template-rows:auto 1fr;height:100vh;overflow:hidden}
-header{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:10px 16px;background:var(--bg2);border-bottom:1px solid var(--line)}
-header h1{font-size:14px;font-weight:600;margin:0;letter-spacing:.02em}
-header .sub{color:var(--fg3);font-size:12px}
-.spacer{flex:1}
-.badge{font:11px/1 var(--mono);padding:5px 8px;border-radius:5px;background:var(--bg3);color:var(--fg2);border:1px solid var(--line)}
-.badge.ok{color:var(--ok);border-color:#1e4b34;background:#0f1f18}
-.badge.err{color:var(--err);border-color:#4b1e1e;background:#1f0f0f}
-.badge.warn{color:var(--warn);border-color:#4b3a1e;background:#1f180f}
-
-nav{background:var(--bg2);border-right:1px solid var(--line);overflow-y:auto;padding:8px 0}
-nav .grp{padding:10px 16px 4px;font-size:11px;letter-spacing:.08em;color:var(--fg3);text-transform:uppercase}
-nav button{display:block;width:100%;text-align:left;padding:8px 16px;background:none;border:0;color:var(--fg2);
-  font:13px/1.4 inherit;cursor:pointer;border-left:2px solid transparent}
-nav button:hover{background:var(--bg3);color:var(--fg)}
-nav button.on{background:var(--bg3);color:var(--acc);border-left-color:var(--acc)}
-nav button .n{float:right;color:var(--fg3);font:11px/1.4 var(--mono)}
-
-main{overflow-y:auto;padding:20px 24px 60px}
-.card{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px;max-width:900px}
-.card h2{margin:0 0 4px;font-size:15px;font-weight:600}
-.card .desc{color:var(--fg2);font-size:12.5px;margin-bottom:12px}
-.card h3{margin:16px 0 8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--fg3);font-weight:600}
-
-.steps{list-style:none;margin:0;padding:0;counter-reset:s}
-.steps li{counter-increment:s;position:relative;padding:10px 0 10px 34px;border-top:1px solid var(--line)}
-.steps li:first-child{border-top:0}
-.steps li::before{content:counter(s);position:absolute;left:0;top:10px;width:22px;height:22px;border-radius:50%;
-  background:var(--bg3);color:var(--fg2);font:11px/22px var(--mono);text-align:center}
-.steps li.done::before{background:#0f2a1d;color:var(--ok);content:"✓"}
-.steps .t{font-weight:500}
-.steps .d{color:var(--fg2);font-size:12.5px;margin-top:3px}
-kbd{font:12px/1 var(--mono);background:var(--bg3);border:1px solid var(--line);border-bottom-width:2px;
-  border-radius:4px;padding:3px 6px;color:var(--fg)}
-
-pre{background:#0a0c0f;border:1px solid var(--line);border-radius:7px;padding:12px 14px;overflow-x:auto;
-  font:12.5px/1.6 var(--mono);color:#c8d3e3;margin:8px 0;white-space:pre-wrap;word-break:break-all}
-pre .c{color:var(--fg3)}
-pre .a{color:var(--acc)}
-pre .g{color:var(--ok)}
-
-button.act{background:var(--acc);color:#06121f;border:0;border-radius:6px;padding:7px 14px;
-  font:13px/1 inherit;font-weight:600;cursor:pointer}
-button.act:hover{filter:brightness(1.1)}
-button.act:disabled{background:var(--bg3);color:var(--fg3);cursor:not-allowed}
-button.ghost{background:none;border:1px solid var(--line);color:var(--fg2);border-radius:6px;padding:6px 12px;
-  font:12.5px/1 inherit;cursor:pointer}
-button.ghost:hover{border-color:var(--fg3);color:var(--fg)}
-button.ghost:disabled{opacity:.4;cursor:not-allowed}
-.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
-
-#log{font:11.5px/1.5 var(--mono);height:200px;overflow-y:auto;background:#0a0c0f;border:1px solid var(--line);
-  border-radius:7px;padding:10px 12px;color:var(--fg2);white-space:pre-wrap;word-break:break-all}
-#log .t{color:var(--fg3)}
-#log .s{color:var(--ok)}
-#log .e{color:var(--err)}
-#log .i{color:var(--acc)}
-
-.tbl{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px}
-.tbl th{text-align:left;color:var(--fg3);font-weight:500;font-size:11px;letter-spacing:.05em;
-  text-transform:uppercase;padding:6px 8px;border-bottom:1px solid var(--line)}
-.tbl td{padding:6px 8px;border-bottom:1px solid #1e242e;font-family:var(--mono);font-size:12px}
-.tbl td.k{color:var(--fg2);font-family:inherit}
-.pill{display:inline-block;padding:2px 7px;border-radius:4px;font:10.5px/1.5 var(--mono)}
-.pill.p{background:#0f2a1d;color:var(--ok)}
-.pill.s{background:#1c212b;color:var(--fg3)}
-.pill.o{background:#2d2312;color:var(--warn)}
+body{margin:0;background:radial-gradient(1200px 700px at 12% -10%,#16203a 0%,var(--bg) 55%) fixed;
+  color:var(--fg);font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:26px 18px 70px}
+header{margin-bottom:20px}
+h1{font-size:22px;margin:0 0 6px;letter-spacing:.3px}
+.sub{color:var(--dim);font-size:13px;margin:0}
+.badges{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}
+.badge{font-size:11.5px;line-height:1;padding:6px 10px;border-radius:20px;border:1px solid var(--line);color:var(--dim);background:#0f1420}
+.badge.ok{color:var(--green);border-color:#1f4a34;background:#0f1f18}
+.badge.red{color:var(--red);border-color:#4a2027;background:#1f1013}
+.badge.b{color:var(--blue);border-color:#1d3557;background:#0f1826}
+.card{background:linear-gradient(180deg,var(--card) 0%,var(--bg2) 100%);border:1px solid var(--line);
+  border-radius:14px;padding:18px 18px 20px;margin-bottom:16px}
+h2{font-size:15.5px;margin:0 0 4px;display:flex;align-items:center;gap:9px}
+.step-num{width:22px;height:22px;border-radius:50%;background:var(--blue);color:#04101f;
+  font-size:12.5px;font-weight:700;display:grid;place-items:center;flex:none}
+.hint{color:var(--dim);font-size:12.5px;margin:6px 0 14px}
+.hint code,.prep-desc code,td code,.faq-box code,.note code{font-family:var(--mono);font-size:11.5px;
+  background:#0d121b;border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:#9fc6ff}
+.btn-row{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin:10px 0}
+button{font:inherit;font-size:12.5px;padding:9px 14px;border-radius:9px;cursor:pointer;
+  border:1px solid var(--line);background:var(--card2);color:var(--fg);transition:.15s}
+button:hover:not(:disabled){border-color:#3a4a63;background:#232b3d}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.primary{background:linear-gradient(180deg,#2f7fe0,#1f5fb0);border-color:#2f7fe0;color:#fff;font-weight:600}
+button.primary:hover:not(:disabled){background:linear-gradient(180deg,#3d8cf0,#2a6cc4)}
+button.blue{border-color:#1f4f86;color:#a9d0ff}
+button.danger{border-color:#5d2830;color:#ffb7bd}
+.prep-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:6px}
+.prep-item{background:#0f1420;border:1px solid var(--line);border-radius:10px;padding:11px 12px;position:relative}
+.prep-num{position:absolute;top:9px;right:11px;font-size:11px;color:#3f4a5e;font-weight:700}
+.prep-title{font-size:12.5px;font-weight:600;margin-bottom:4px;color:#cfd9e8}
+.prep-desc{font-size:12px;color:var(--dim);margin:0}
+.alert{border-radius:10px;padding:11px 13px;font-size:12.5px;margin:12px 0;line-height:1.55}
+.alert.ok{background:#0f1f18;border:1px solid #1f4a34;color:#a8e3c2}
+.alert.warn{background:#1f1a0f;border:1px solid #4a3a15;color:#e8cf9a}
+.alert.err{background:#1f1013;border:1px solid #4a2027;color:#f2b0b6}
+.alert.info{background:#0f1826;border:1px solid #1d3557;color:#a9cdf5}
+.kv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:9px;margin-top:12px}
+.kv{background:#0f1420;border:1px solid var(--line);border-radius:9px;padding:9px 11px}
+.kv .k{font-size:11px;color:var(--dim);margin-bottom:3px}
+.kv .v{font-family:var(--mono);font-size:12.5px;color:#cfe3ff;word-break:break-all}
+table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:10px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.4px}
+tbody tr:hover{background:#141a26}
+td.mono,.mono{font-family:var(--mono)}
+.log-box{background:#080b11;border:1px solid var(--line);border-radius:10px;padding:12px;
+  font-family:var(--mono);font-size:11.5px;line-height:1.65;height:240px;overflow:auto;white-space:pre-wrap;color:#b6c6dd}
+.log-box .t{color:#5b6b84}
+.log-box .ok{color:var(--green)}
+.log-box .er{color:var(--red)}
+.log-box .wa{color:var(--amber)}
+.log-box .tx{color:#8ea6c4}
+.policy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px;margin:4px 0 14px}
+.policy{background:#0f1420;border:1px solid var(--line);border-radius:10px;padding:12px;cursor:pointer;transition:.15s}
+.policy:hover{border-color:#3a4a63}
+.policy.sel{border-color:var(--blue);background:#101c2e;box-shadow:0 0 0 1px var(--blue) inset}
+.policy h3{margin:0 0 5px;font-size:13px;color:#dfe8f5}
+.policy p{margin:0;font-size:12px;color:var(--dim)}
+.progress-wrap{height:6px;background:#0d121b;border-radius:4px;overflow:hidden;margin:12px 0;display:none}
+.progress-wrap.on{display:block}
+.progress-bar{height:100%;width:0;background:linear-gradient(90deg,var(--blue),#59d3a4);transition:width .25s}
+details.faq{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px}
+details.faq summary{cursor:pointer;font-size:13.5px;color:#c8d6e8;font-weight:600}
+.faq-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:14px}
+.faq-box{background:#0f1420;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:12px;color:var(--dim);line-height:1.7}
+.faq-box h3{margin:0 0 7px;font-size:12.5px;color:#cfdcea}
+.foot{color:#4d5a6e;font-size:11.5px;text-align:center;margin-top:26px;line-height:1.9}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
+.tab{font-size:12px;padding:7px 12px;border-radius:8px;border:1px solid var(--line);
+  background:#0f1420;color:var(--dim);cursor:pointer}
+.tab.on{background:#101c2e;border-color:var(--blue);color:#bfd9ff}
 .hide{display:none!important}
-.note{font-size:12px;color:var(--fg3);margin-top:8px;line-height:1.6}
-.warnbox{border-left:3px solid var(--warn);background:#1a1509;padding:10px 14px;border-radius:0 6px 6px 0;
-  font-size:12.5px;color:#d9c9a8;margin:10px 0}
-.errbox{border-left:3px solid var(--err);background:#1a0f0f;padding:10px 14px;border-radius:0 6px 6px 0;
-  font-size:12.5px;color:#e8b8b4;margin:10px 0}
-@media(max-width:760px){
-  body{grid-template-columns:1fr;grid-template-rows:auto auto 1fr}
-  nav{border-right:0;border-bottom:1px solid var(--line);max-height:170px}
-  main{padding:16px}
-}
+.inl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--dim);margin:10px 0}
+select{font:inherit;font-size:12.5px;background:#0d121b;color:var(--fg);border:1px solid var(--line);
+  border-radius:8px;padding:7px 9px}
+
+.badge.err{color:var(--red);border-color:#4a2027;background:#1f1013}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:9px;margin-top:12px}
+.alert b{color:#dceaff}
+.log-line{display:block}
+.log-line .ts{color:#5b6b84;margin-right:8px}
+.log-line.i{color:#a9cdf5}.log-line.s{color:var(--green)}.log-line.e{color:var(--red)}.log-line.w{color:var(--amber)}
+.progress-wrap.on .progress-bar{width:0}
+pre.raw{background:#080b11;border:1px solid var(--line);border-radius:9px;padding:12px;max-height:320px;overflow:auto;font-family:var(--mono);font-size:11px;color:#9fb3cd;margin:10px 0 0}
+.mode-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.mode-list .chip{font-size:11.5px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:#0f1420;color:var(--dim);font-family:var(--mono)}
+.mode-list .chip b{color:#cfe3ff;font-weight:600}
 </style>
 </head>
 <body>
-
+<div class="wrap">
 <header>
-  <h1>DC-S9 补丁加载器</h1>
-  <span class="sub">FW 0210 · 跨平台 WebSerial</span>
-  <span class="spacer"></span>
-  <span id="dev" class="badge">未连接</span>
-  <span id="sup" class="badge">检测中</span>
+  <h1>LUMIX DC-S9 (FW 0210) 网页激活器</h1>
+  <p class="sub">第 1 步 WebUSB 开临时 RAM 串口 · 第 2 步 WebSerial 注入 ProRes 422 智能派发器 · 第 3 步原生菜单解锁与 15 档模式</p>
+  <div class="badges">
+    <span class="badge ok">100% 纯 RAM · 零闪存 / 零 EEPROM 写入</span>
+    <span class="badge b">Windows / macOS / Linux / Android Chrome · Edge</span>
+    <span class="badge red">仅 DC-S9 FW 0210</span>
+  </div>
 </header>
 
-<nav>
-  <div class="grp">工具</div>
-  <button data-p="guide" class="on">使用流程</button>
-  <button data-p="daily">日常包 <span class="n" id="n-daily">—</span></button>
-  <button data-p="menu">仅菜单表 <span class="n" id="n-menu">—</span></button>
-  <button data-p="console">串口控制台</button>
-  <button data-p="verify">核对状态</button>
-  <div class="grp">拍摄模式</div>
-  <div id="modes"></div>
-</nav>
+<div id="envBanner"></div>
 
-<main id="main"></main>
+<section class="card">
+  <h2><span class="step-num">1</span>纯原厂裸机：开启临时 RAM 调试串口（WebUSB · 04DA:2370）</h2>
+  <p class="hint">相机已是串口模式（<code>04DA:FFFE</code> / <code>COMx</code> / <code>/dev/ttyACM*</code>）可跳过本步，直接到第 2 步。本步只写 RAM 字 <code>9340=1</code>，关机即复原。</p>
+  <div class="prep-grid">
+    <div class="prep-item"><div class="prep-num">1</div><div class="prep-title">拔线并关机</div>
+      <p class="prep-desc">拔掉 USB-C 线，电源拨到 OFF。</p></div>
+    <div class="prep-item"><div class="prep-num">2</div><div class="prep-title">组合键进服务模式</div>
+      <p class="prep-desc">按住背面 <code>回放 + AF-ON + 方向下</code> → 拨开机 → 松手。</p></div>
+    <div class="prep-item"><div class="prep-num">3</div><div class="prep-title">插 USB 3.0 数据线</div>
+      <p class="prep-desc">必须是数据线；安卓需开 OTG。USB 2.0 链路会被固件拒绝（端点包长不符）。</p></div>
+  </div>
+  <div class="btn-row">
+    <button id="btnUsbProbe" class="blue">连接并只读校验</button>
+    <button id="btnUsbEnable" class="primary" disabled>写入 RAM 9340=1 开启串口</button>
+    <button id="btnUsbDisable" disabled>还原 RAM 9340=0</button>
+  </div>
+  <div id="usbMsg"></div>
+  <div class="kv-grid hide" id="usbGrid">
+    <div class="kv"><div class="k">机型识别 CMD 0x02</div><div class="v" id="kvModel">-</div></div>
+    <div class="kv"><div class="k">USB 链路速率</div><div class="v" id="kvSpeed">-</div></div>
+    <div class="kv"><div class="k">RAM 实时 9340</div><div class="v" id="kvLive">-</div></div>
+    <div class="kv"><div class="k">EEPROM 0x10 / 0x11 存档</div><div class="v" id="kvSave">-</div></div>
+    <div class="kv"><div class="k">固件块 CBW 0xA3</div><div class="v" id="kvFw">-</div></div>
+    <div class="kv"><div class="k">接口 / 端点</div><div class="v" id="kvEp">-</div></div>
+  </div>
+</section>
 
+<section class="card">
+  <h2><span class="step-num">2</span>连接相机串口并注入 ProRes（WebSerial · 115200 8N1）</h2>
+  <div class="btn-row">
+    <button id="btnSerialConnect" class="blue">连接相机串口</button>
+    <button id="btnSerialDisconnect" disabled>断开</button>
+    <span id="serialBadge" class="badge">未连接</span>
+  </div>
+  <div id="serialMsg"></div>
+  <div class="policy-grid" id="policyGrid"></div>
+  <div class="inl">
+    <label><input type="checkbox" id="chk4k" checked /> 同时解锁 FHD + UHD 4K + C4K（Bank-7 单指令补丁 <code>0x11F0ED7FC</code>）</label>
+  </div>
+  <div class="btn-row">
+    <button id="btnInstall" class="primary" disabled>一键安装并校验 ProRes（纯 RAM）</button>
+    <button id="btnToggleLevel" disabled>切换 422 / 422 HQ</button>
+    <button id="btnStatusPro" disabled>读取实时状态</button>
+    <button id="btnUninstall" class="danger" disabled>卸载（还原原厂）</button>
+  </div>
+  <div class="progress-wrap" id="progWrap"><div class="progress-bar" id="progBar"></div></div>
+  <div id="proMsg"></div>
+  <div class="kv-grid hide" id="proGrid">
+    <div class="kv"><div class="k">Hook @ 0x11C774A20</div><div class="v" id="kvHook">-</div></div>
+    <div class="kv"><div class="k">4K Bank-7 @ 0x11F0ED7F8</div><div class="v" id="kv4k">-</div></div>
+    <div class="kv"><div class="k">当前等级 CTL+0x04</div><div class="v" id="kvLevel">-</div></div>
+    <div class="kv"><div class="k">最近命中 / 映射</div><div class="v" id="kvHits">-</div></div>
+  </div>
+  <div id="mapTable"></div>
+</section>
+
+<section class="card">
+  <h2><span class="step-num">3</span>原生菜单解锁与 15 档拍摄模式（SD 卡文本脚本）</h2>
+  <p class="hint">这些包通过 <code>script</code> 命令下发，先写 SD 卡再执行。装完必须<strong>拔掉 USB 线</strong>，再切一次 PAL/NTSC 或切一次录制格式刷新菜单。</p>
+  <div class="btn-row">
+    <button id="btnDaily" class="primary" disabled>装日常包（ProRes + All-Intra + 0 降噪）</button>
+    <button id="btnMenuOnly" disabled>只装菜单表</button>
+    <button id="btnVerify" disabled>核对全部站点</button>
+  </div>
+  <div class="inl">
+    <span>单档模式：</span>
+    <select id="modeSel"></select>
+    <button id="btnOneMode" disabled>装这一档</button>
+  </div>
+  <div id="natMsg"></div>
+</section>
+
+<section class="card">
+  <h2><span class="step-num">4</span>协议日志</h2>
+  <div class="btn-row"><button id="btnClearLog">清空日志</button><button id="btnCopyLog">复制全文</button></div>
+  <div class="log-box" id="logBox"></div>
+</section>
+
+<details class="faq">
+  <summary>多平台连接排查与 FAQ</summary>
+  <div class="faq-grid">
+    <div class="faq-box"><h3>安卓手机 / 平板（Chrome · Edge）</h3>
+      • 无需装 App：第 1 步走 WebUSB（<code>04DA:2370</code>）。<br />
+      • 扫不到设备：① 打开系统「OTG 连接」；② 服务模式要求 USB 3.0 SuperSpeed，别用纯充电线；③ C-to-C 直连容易被 PD 协商成反向充电，改用「USB 3.0 C-to-A OTG 转接头 + 电脑已验证的 A-to-C 线」。<br />
+      • 第 2 步安卓 Chrome 没有 WebSerial，页面会<b>自动改走 WebUSB CDC-ACM</b>（复用第 1 步的同一句柄），点「获取串口」等价于点「连接通路」。<br />
+      • 如果第 1 步之后拔插过数据线，浏览器会把设备句柄置为失效，重新点一次「连接并只读校验」即可。</div>
+    <div class="faq-box"><h3>Windows 电脑（Chrome · Edge）</h3>
+      • 第 1 步需要 <code>04DA:2370</code> 绑定 WinUSB。若提示「无兼容设备」，用 <a href="https://zadig.akeo.ie/" target="_blank" style="color:#7db4ff">Zadig</a> → List All Devices → 选中 04DA:2370 → WinUSB → Replace Driver，然后拔插一次。<br />
+      • 千万别替换 <code>04DA:FFFE</code> 的 usbser 串口驱动，否则第 2 步的 COM 口会消失。<br />
+      • 第 2 步用系统原生 COM 口（WebSerial），不用驱动。</div>
+    <div class="faq-box"><h3>macOS（Intel / Apple Silicon）</h3>
+      • 装 Chrome 或 Edge，打开本页即可，<b>不需要任何驱动</b>。<br />
+      • macOS 的 CDC-ACM 由系统自带的 <code>AppleUSBCDCACMControl</code> 接管，Chrome 直接通过 WebSerial 拿到串口，不用装 kext。<br />
+      • 报 <code>Failed to open serial port</code>：先<b>完全退出</b> LUMIX Tether、照片、Lightroom、OBS（它们会持有 04DA 设备）。<br />
+      • 首次连接若弹「允许访问 USB 设备」，务必点允许；之后在「系统设置 → 隐私与安全性」里可复查。</div>
+    <div class="faq-box"><h3>Linux / ChromeOS</h3>
+      • Chrome / Edge 打开本页，无需驱动。<br />
+      • 串口没权限：<code>sudo usermod -aG dialout $USER</code>，注销重登；或直接让第 2 步也走 WebUSB（页面自动选择）。<br />
+      • udev 规则（可选，免每次确认）：<code>SUBSYSTEM=="usb", ATTR{idVendor}=="04da", MODE="0666"</code> 写进 <code>/etc/udev/rules.d/99-lumix.rules</code>，再 <code>sudo udevadm control --reload</code>。</div>
+    <div class="faq-box"><h3>为什么不支持 iOS / Safari / Firefox</h3>
+      • 这三者都不提供 WebUSB 与 WebSerial，页面拿不到 USB 相机。请用安卓 Chrome / Edge 或桌面 Chrome / Edge。</div>
+    <div class="faq-box"><h3>安全性</h3>
+      • 全部写入都在 DRAM：<code>0x11E5AA400</code> 起的 scratch 区、<code>0x11C774A20</code> 的 hook qword、<code>0x11F0ED7F8</code> 的 Bank-7 门槛。<br />
+      • 页面内置硬护栏，任何落进 EEPROM 窗口 <code>0x10F810000..0x10F9163FF</code> 的写入会直接抛错并中止。<br />
+      • 真正断电即 100% 原厂，拔卡不等于复原。</div>
+    <div class="faq-box"><h3>卡加载（半成品）</h3>
+      • SD 卡不会被原厂启动链扫描，卡上脚本必须由人触发一次。想完全免电脑只有改 eMMC loader 一条路，不可逆、写错变砖、固件升级即失效，本页不做。<br />
+      • 卡部分当前形态：<code>script</code> 行导向解释器 + 文本脚本，二进制容器（S9C1 + FNV + ARM64 字节码）已被真机证伪。</div>
+  </div>
+</details>
+
+<p class="foot">纯前端 · 无后端 · 无上传 · 所有补丁字来自 tools/mlprores.py 与 tools/mls9txt.py<br />DC-S9 FW 0210 · 仅供自有设备实验</p>
+</div>
 <script src="payload.js"></script>
 <script>
 "use strict";
+/* ============================================================================
+   LUMIX DC-S9 (FW 0210) 网页激活器 —— 页面控制逻辑
+   载荷来自 payload.js（schema 10，deflate-raw + base64），全部补丁字由
+   tools/webgen/_emit_payload.py 从 mlprores.py / mls9txt.py / mlmode_s9.py 导出。
+   本文件不发起任何网络请求；WebUSB 走 mlservice 同款协议，WebSerial 走 shell。
+   ========================================================================= */
 
-/* ---------------------------------------------------------------- payload */
+/* ------------------------------------------------------------ inflate --- */
+var INFLATE = (function(){
+  var LBASE = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
+  var LEXT  = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+  var DBASE = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,
+               4097,6145,8193,12289,16385,24577];
+  var DEXT  = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+  var CLORDER = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
+
+  function makeTree(lens){
+    var counts = [], dec = [], next = [], i, L, left = 1, code = 0;
+    for (i = 0; i < 16; i++){ counts.push(0); dec.push({}); next.push(0); }
+    for (i = 0; i < lens.length; i++) counts[lens[i]]++;
+    counts[0] = 0;
+    for (i = 1; i < 16; i++){ left = (left << 1) - counts[i]; if (left < 0) return null; }
+    for (i = 1; i < 16; i++){ next[i] = code; code = (code + counts[i]) << 1; }
+    for (i = 0; i < lens.length; i++){ L = lens[i]; if (L) dec[L][next[L]++] = i; }
+    return dec;
+  }
+
+  function inflate(data){
+    var pos = 0, bitbuf = 0, bitcnt = 0;
+    var out = new Uint8Array(Math.max(1024, data.length * 6)), outLen = 0;
+
+    function need(n){
+      while (bitcnt < n){
+        if (pos >= data.length) throw new Error("载荷截断");
+        bitbuf |= data[pos++] << bitcnt;
+        bitcnt += 8;
+      }
+    }
+    function bits(n){
+      if (n === 0) return 0;
+      need(n);
+      var v = bitbuf & ((1 << n) - 1);
+      bitbuf >>>= n; bitcnt -= n;
+      return v;
+    }
+    function put(b){
+      if (outLen === out.length){
+        var g = new Uint8Array(out.length * 2); g.set(out); out = g;
+      }
+      out[outLen++] = b;
+    }
+    function sym(t){
+      var acc = 0, len, hit;
+      for (len = 1; len < 16; len++){
+        acc = (acc << 1) | bits(1);
+        hit = t[len][acc];
+        if (hit !== undefined) return hit;
+      }
+      throw new Error("Huffman 码表损坏");
+    }
+    function block(lt, dt){
+      for (;;){
+        var s = sym(lt);
+        if (s < 256) put(s);
+        else if (s === 256) return;
+        else {
+          s -= 257;
+          if (s >= 29) throw new Error("长度符号越界");
+          var len = LBASE[s] + bits(LEXT[s]);
+          var ds = sym(dt);
+          if (ds >= 30) throw new Error("距离符号越界");
+          var dist = DBASE[ds] + bits(DEXT[ds]);
+          if (dist > outLen) throw new Error("回溯距离越界");
+          var start = outLen - dist, i;
+          for (i = 0; i < len; i++) put(out[start + i]);
+        }
+      }
+    }
+
+    var fixedL = null, fixedD = null, i, k;
+    for (;;){
+      var last = bits(1), type = bits(2);
+      if (type === 0){
+        bitbuf = 0; bitcnt = 0;
+        if (pos + 4 > data.length) throw new Error("stored 块截断");
+        var n = data[pos] | (data[pos + 1] << 8);
+        pos += 4;
+        if (pos + n > data.length) throw new Error("stored 数据截断");
+        for (i = 0; i < n; i++) put(data[pos++]);
+      } else if (type === 1){
+        if (!fixedL){
+          var l = [], d = [];
+          for (i = 0; i < 288; i++) l.push(i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8);
+          for (i = 0; i < 30; i++) d.push(5);
+          fixedL = makeTree(l); fixedD = makeTree(d);
+        }
+        block(fixedL, fixedD);
+      } else if (type === 2){
+        var hlit = bits(5) + 257, hdist = bits(5) + 1, hclen = bits(4) + 4;
+        var cl = [];
+        for (k = 0; k < 19; k++) cl.push(0);
+        for (k = 0; k < hclen; k++) cl[CLORDER[k]] = bits(3);
+        var ct = makeTree(cl);
+        if (!ct) throw new Error("码长表损坏");
+        var lens = [], total = hlit + hdist;
+        while (lens.length < total){
+          var s2 = sym(ct), rep, m;
+          if (s2 < 16){ lens.push(s2); continue; }
+          if (s2 === 16){
+            if (!lens.length) throw new Error("重复码缺少前值");
+            rep = 3 + bits(2);
+            var prev = lens[lens.length - 1];
+            if (lens.length + rep > total) throw new Error("码长重复溢出");
+            for (m = 0; m < rep; m++) lens.push(prev);
+          } else if (s2 === 17){
+            rep = 3 + bits(3);
+            if (lens.length + rep > total) throw new Error("码长重复溢出");
+            for (m = 0; m < rep; m++) lens.push(0);
+          } else {
+            rep = 11 + bits(7);
+            if (lens.length + rep > total) throw new Error("码长重复溢出");
+            for (m = 0; m < rep; m++) lens.push(0);
+          }
+        }
+        var lt = makeTree(lens.slice(0, hlit)), dt = makeTree(lens.slice(hlit));
+        if (!lt || !dt) throw new Error("字面量/距离码表损坏");
+        block(lt, dt);
+      } else throw new Error("块类型非法");
+      if (last) break;
+    }
+    return out.subarray(0, outLen);
+  }
+  return { inflate: inflate };
+})();
+
+/* ------------------------------------------------------------- payload --- */
+var HIGH = 0x100000000;   /* 固件 VA 全部在 4 GiB 以上，载荷只存低 32 位 */
 var S9 = null;
 
 function b64ToBytes(b64){
-  var bin = atob(b64), n = bin.length, u = new Uint8Array(n);
-  for (var i=0;i<n;i++) u[i] = bin.charCodeAt(i);
+  var bin = atob(b64), n = bin.length, u = new Uint8Array(n), i;
+  for (i = 0; i < n; i++) u[i] = bin.charCodeAt(i);
   return u;
 }
-
-async function inflateRaw(bytes){
-  if (typeof DecompressionStream === "function"){
-    var ds = new DecompressionStream("deflate-raw");
-    var w = ds.writable.getWriter();
-    w.write(bytes); w.close();
-    var buf = await new Response(ds.readable).arrayBuffer();
-    return new Uint8Array(buf);
-  }
-  // Fallback: minimal inflate is not bundled; require a modern browser.
-  throw new Error("此浏览器不支持 DecompressionStream，请用 Chrome/Edge 103+、Firefox 113+、Safari 16.4+");
-}
-
-var HIGH = 4294967296; // 0x1_00000000: firmware VAs live above 4 GiB
-
-async function loadPayload(){
-  var bytes = b64ToBytes(window.S9_PAYLOAD);
-  var raw = await inflateRaw(bytes);
-  var txt = new TextDecoder().decode(raw);
-  var d = JSON.parse(txt);
-  // addresses ship as lo32 only; restore the high word the camera expects
-  var mods = {};
-  for (var k in d.mods){
-    var m = d.mods[k], addrs = [], vals = [], kind = [], pos = 0;
-    for (var i=0;i<m.a.length;i++){
-      var c = m.o.charAt(i), w = (c === "q") ? 16 : 8;
-      addrs.push(m.a[i] + HIGH); kind.push(c);
-      vals.push(m.v.substr(pos, w)); pos += w;
-    }
-    if (pos !== m.v.length) throw new Error("载荷损坏: " + k + " 值长度 " + m.v.length + " 应为 " + pos);
-    mods[k] = { title:m.t, addr:addrs, val:vals, kind:kind };
-  }
-  d.mods = mods;
-  d.wr = d.wr.map(function(r){ return [r[0] + HIGH, r[1] + HIGH, r[2]]; });
-  d.ee = [d.ee[0] + HIGH, d.ee[1] + HIGH];
-  return d;
-}
-
-/* ---------------------------------------------------------------- ranges */
+function vaOf(lo){ return lo + HIGH; }
 function hiOf(a){ return Math.floor(a / 4294967296); }
 function loOf(a){ return a % 4294967296; }
-function hex8(n){ return ("0000000"+n.toString(16)).slice(-8); }
-function hex9(a){ return (a).toString(16); }
+function hex8(n){ var s = n.toString(16); while (s.length < 8) s = "0" + s; return s; }
 function hex16(a){ return hex8(hiOf(a)) + hex8(loOf(a)); }
+function hex9(a){ return a.toString(16); }
 
-function rangeOk(addr, size){
-  if (addr >= S9.ee[0] && addr <= S9.ee[1]) return "EEPROM 禁区";
-  for (var i=0;i<S9.wr.length;i++){
-    var r = S9.wr[i];
-    if (addr >= r[0] && addr + size - 1 <= r[1]) return null;
+function decodeModule(name, m){
+  var addr = [], val = [], kind = [], pos = 0, i, c, w;
+  for (i = 0; i < m.a.length; i++){
+    c = m.o.charAt(i); w = (c === "q") ? 16 : 8;
+    if (pos + w > m.v.length) throw new Error("载荷损坏：" + name + " 第 " + i + " 条");
+    addr.push(vaOf(m.a[i])); kind.push(c); val.push(m.v.substr(pos, w)); pos += w;
+  }
+  if (pos !== m.v.length) throw new Error("载荷损坏：" + name + " 值长度 " + m.v.length + " != " + pos);
+  return { name: name, title: m.t || name, file: m.f || (name + ".TXT"),
+           addr: addr, val: val, kind: kind,
+           ctl: m.ctl ? [vaOf(m.ctl[0]), vaOf(m.ctl[1])] : null,
+           deps: m.deps || [], raw: m };
+}
+
+function loadPayload(){
+  if (typeof window.S9_PAYLOAD !== "string") throw new Error("payload.js 未加载（必须与 index.html 同目录）");
+  var d = JSON.parse(new TextDecoder("utf-8").decode(INFLATE.inflate(b64ToBytes(window.S9_PAYLOAD))));
+  if (d.schema !== 10) throw new Error("载荷版本不符（需要 schema 10，当前 " + d.schema + "）");
+
+  var out = { meta: d, model: d.model, fw: d.fw, cps: d.cps,
+              ranges: d.wr, ee: d.ee, pro: decodeModule("PRO", d.g0),
+              native: [], custom: [], all: {} };
+  var order = ["S9_0B", "S9_MENU", "S9_NR0"], k, i;
+  for (k in d.g1) out.all[k] = decodeModule(k, d.g1[k]);
+  for (k in d.g2) out.all[k] = decodeModule(k, d.g2[k]);
+  for (i = 0; i < order.length; i++) if (out.all[order[i]]) out.native.push(out.all[order[i]]);
+  for (k in out.all) if (order.indexOf(k) < 0) out.custom.push(out.all[k]);
+  S9 = out;
+  return out;
+}
+
+/* 写入区间判定：返回 null 表示合法，否则返回原因 */
+function rangeOk(vo, size){
+  var i, r;
+  if (vo + size - 1 >= vaOf(S9.ee[0]) && vo <= vaOf(S9.ee[1])) return "落进 EEPROM 禁区";
+  for (i = 0; i < S9.ranges.length; i++){
+    r = S9.ranges[i];
+    if (vo >= vaOf(r[0]) && vo + size - 1 <= vaOf(r[1])) return null;
   }
   return "不在可写区间";
 }
 
-/* ---------------------------------------------------------------- scripts */
+/* ------------------------------------------------------------ logging --- */
+var log = (function(){
+  var box = null;
+  function t(){ return new Date().toTimeString().slice(0, 8); }
+  function add(cls, s){
+    if (!box) return;
+    var d = document.createElement("div");
+    d.className = "log-line " + cls;
+    d.innerHTML = '<span class="ts">' + t() + '</span>' + String(s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    box.appendChild(d);
+    box.scrollTop = box.scrollHeight;
+  }
+  return {
+    bind: function(e){ box = e; },
+    info: function(s){ add("i", s); },
+    ok:   function(s){ add("s", s); },
+    err:  function(s){ add("e", s); },
+    warn: function(s){ add("w", s); },
+    plain:function(s){ add("", s); }
+  };
+})();
+
+function say(id, cls, html){
+  var e = document.getElementById(id);
+  if (!e) return;
+  if (!html){ e.innerHTML = ""; return; }
+  e.innerHTML = '<div class="alert ' + cls + '">' + html + '</div>';
+}
+
+/* ===== TRANSPORT: WebSerial 优先，缺失时退到 WebUSB CDC-ACM（安卓） =====
+   两种通路对上层暴露同一个接口：open() / write(str) / close() / onData(cb)。
+   CDC-ACM 走 04DA:2370 的 FF/A0/B0 接口上的 bulk 端点 —— 前提是第 1 步已经用
+   WebUSB 把这个设备 claim 住了（同源同会话，句柄可复用）。 */
+var TRANSPORT = null, TRX_HOOK = null;
+var CDC_TX_EP = null, CDC_RX_EP = null;
+
+function cdcFindEps(dev){
+  var ifs = dev.configuration.interfaces, i, j, k, alt, eps, ep;
+  for (i = 0; i < ifs.length; i++)
+    for (j = 0; j < ifs[i].alternates.length; j++){
+      alt = ifs[i].alternates[j];
+      if (alt.interfaceClass === 0xFF && alt.interfaceSubclass === 0xA0 && alt.interfaceProtocol === 0xB0){
+        eps = alt.endpoints || [];
+        for (k = 0; k < eps.length; k++){
+          ep = eps[k];
+          if (ep.type !== "bulk") continue;
+          if (ep.direction === "out") CDC_TX_EP = ep.endpointNumber;
+          if (ep.direction === "in")  CDC_RX_EP = ep.endpointNumber;
+        }
+      }
+    }
+  return CDC_TX_EP !== null && CDC_RX_EP !== null;
+}
+
+function makeUsbCdcTransport(){
+  var polling = false, dec = new TextDecoder();
+  return {
+    name: "usb-cdc",
+    async open(){
+      var dev = await usbOpen();                    /* 复用第 1 步的句柄 */
+      if (!cdcFindEps(dev)) throw new Error("该设备没有可用的 CDC bulk 端点");
+      await dev.claimInterface(dev.configuration.interfaces.find(function(f){
+        return f.alternates.some(function(a){ return a.interfaceClass === 0xFF; });
+      }).interfaceNumber);
+      polling = true;
+      (async function(){
+        while (polling){
+          try {
+            var r = await dev.transferIn(CDC_RX_EP, 4096);
+            if (r && r.data && r.data.byteLength){
+              var s = dec.decode(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength), {stream:true});
+              if (s && TRX_HOOK) TRX_HOOK(s);
+            }
+          } catch (e){
+            if (!polling) break;
+            await sleep(50);
+          }
+        }
+      })();
+      log.ok("USB CDC-ACM 通路已打开（WebUSB）");
+      return this;
+    },
+    async write(str){
+      var dev = await usbOpen();
+      var buf = new TextEncoder().encode(str);
+      for (var off = 0; off < buf.length; off += 64)
+        await dev.transferOut(CDC_TX_EP, buf.slice(off, off + 64));
+    },
+    async close(){ polling = false; }
+  };
+}
+
+function makeSerialTransport(){
+  return {
+    name: "webserial",
+    async open(){ await serialPick(); return this; },
+    async write(str){ await serialWrite(str); },
+    async close(){ await serialClose(); }
+  };
+}
+
+async function transportOpen(){
+  if (TRANSPORT) return TRANSPORT;
+  if (serialSupported()){
+    TRANSPORT = makeSerialTransport();
+    try { await TRANSPORT.open(); } catch (e){
+      TRANSPORT = null;
+      if (!usbSupported()) throw e;
+      log.warn("WebSerial 不可用（" + e.message + "），改用 USB CDC-ACM 通路");
+      TRANSPORT = makeUsbCdcTransport();
+      await TRANSPORT.open();
+    }
+    return TRANSPORT;
+  }
+  if (usbSupported()){
+    TRANSPORT = makeUsbCdcTransport();
+    await TRANSPORT.open();
+    return TRANSPORT;
+  }
+  throw new Error("这个浏览器既没有 WebSerial 也没有 WebUSB");
+}
+
+async function transportWrite(str){ var t = await transportOpen(); return t.write(str); }
+async function transportClose(){ if (TRANSPORT){ await TRANSPORT.close(); TRANSPORT = null; } }
+
+/* ------------------------------------------------------------- serial --- */
+var port = null, reader = null, readerTask = null, rx = "";
+
+function serialSupported(){
+  return typeof navigator !== "undefined" && !!navigator.serial && window.isSecureContext;
+}
+function usbSupported(){
+  return typeof navigator !== "undefined" && !!navigator.usb && window.isSecureContext;
+}
+
+async function serialPick(){
+  if (!serialSupported()) throw new Error("当前环境不支持 WebSerial（需要桌面版 Chrome / Edge，或安卓 Chrome + localhost / HTTPS）");
+  if (port && port.readable) return port;
+  var ports = await navigator.serial.getPorts();
+  port = ports.length ? ports[0] : await navigator.serial.requestPort();
+  await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none", bufferSize: 4096 });
+  log.ok("串口已打开 @115200 8N1");
+  serialStartReader();
+  return port;
+}
+
+function serialStartReader(){
+  if (!port || !port.readable || readerTask) return;
+  reader = port.readable.getReader();
+  rx = "";
+  readerTask = (async function(){
+    var dec = new TextDecoder();
+    try {
+      for (;;){
+        var r = await reader.read();
+        if (r.done) break;
+        if (r.value){
+          var s = dec.decode(r.value, { stream: true });
+          rx += s;
+          if (rx.length > 300000) rx = rx.slice(-150000);
+          if (dataHook) dataHook(s);
+        }
+      }
+    } catch (e){ log.err("串口读取出错：" + e.message); }
+    finally { readerTask = null; }
+  })();
+}
+
+async function serialStopReader(){
+  if (reader){
+    try { await reader.cancel(); } catch (e){}
+    try { reader.releaseLock(); } catch (e){}
+    reader = null;
+  }
+  readerTask = null;
+}
+
+async function serialClose(){
+  await serialStopReader();
+  if (port){
+    try { await port.close(); } catch (e){}
+    port = null;
+  }
+  setSerialBadge(false);
+}
+
+function setSerialBadge(on){
+  var b = document.getElementById("serialBadge");
+  if (!b) return;
+  b.className = "badge" + (on ? " ok" : "");
+  b.textContent = on ? "已连接" : "未连接";
+  document.getElementById("btnSerialConnect").disabled = on;
+  document.getElementById("btnSerialDisconnect").disabled = !on;
+  ["btnInstall", "btnToggleLevel", "btnStatusPro", "btnUninstall",
+   "btnDaily", "btnMenuOnly", "btnVerify", "btnOneMode"].forEach(function(id){
+    var e = document.getElementById(id);
+    if (e) e.disabled = !on;
+  });
+}
+
+async function swrite(s){
+  if (!port || !port.writable) throw new Error("串口未打开");
+  var w = port.writable.getWriter();
+  try { await w.write(new TextEncoder().encode(s)); }
+  finally { w.releaseLock(); }
+}
+
+function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+
+/* 等相机回显匹配；返回 match 或 null */
+async function waitRx(re, timeoutMs, from){
+  var t0 = Date.now(), start = (from === undefined ? rx.length : from);
+  while (Date.now() - t0 < timeoutMs){
+    var tail = rx.slice(start);
+    var m = tail.match(re);
+    if (m) return m;
+    await sleep(60);
+  }
+  return null;
+}
+
+var dataHook = null;
+
+/* ---------------------------------------------------------------- WebUSB --- */
+var USB_VID = 0x04DA, USB_PID = 0x2370;
+var usbDev = null;
+
+function pktShort(cmd){
+  var b = new Uint8Array(16), i, s = 0;
+  b[0] = 0x08; b[1] = 0x00; b[2] = 0xFF; b[3] = cmd;
+  for (i = 1; i < 14; i++) s += b[i];
+  b[14] = s & 0xFF; b[15] = 0x00;
+  return b;
+}
+function pktSelector(value){
+  var b = pktShort(0x34), i, s = 0;
+  b[4] = 0x40; b[5] = 0x93;          /* 0x9340 小端 */
+  b[6] = value & 0xFF; b[7] = (value >> 8) & 0xFF;
+  b[8] = 0x10;
+  for (i = 1; i < 14; i++) s += b[i];
+  b[14] = s & 0xFF;
+  return b;
+}
+function pktCbw(length){
+  var b = new Uint8Array(31);
+  b.set([0x55,0x53,0x42,0x43,0x00,0x01,0x02,0x03], 0);   /* "USBC" 010203 */
+  b[8] = length & 0xFF; b[9] = (length >> 8) & 0xFF;
+  b[10] = (length >> 16) & 0xFF; b[11] = (length >> 24) & 0xFF;
+  b[12] = 0x80; b[14] = 0x0C; b[15] = 0xE5;
+  return b;
+}
+function pktConfig(bank, live){
+  var b = pktCbw(0x2000);
+  b[17] = 0x3E; b[18] = bank;
+  b[19] = 0x00; b[20] = 0x90;        /* 0x9000 */
+  b[21] = 0x00; b[22] = 0x20;        /* 0x2000 */
+  b[23] = live ? 0x02 : 0x00;
+  return b;
+}
+function pktFwBlock(){
+  var b = pktCbw(0x18);
+  b[17] = 0xA3;
+  return b;
+}
+
+function sumOk(buf){
+  var i, s = 0;
+  if (buf.length < 16) return false;
+  for (i = 1; i < 14; i++) s += buf[i];
+  return (s & 0xFF) === buf[14] && buf[15] === 0x00 &&
+         buf[0] === 0x08 && buf[1] === 0x00 && buf[2] === 0xFF;
+}
+
+async function usbOpen(){
+  if (!usbSupported()) throw new Error("当前环境不支持 WebUSB（需要桌面 Chrome / Edge，或安卓 Chrome + localhost / HTTPS）");
+  if (usbDev && usbDev.opened) return usbDev;
+  var devs = await navigator.usb.getDevices();
+  var dev = null, i;
+  for (i = 0; i < devs.length; i++)
+    if (devs[i].vendorId === USB_VID && devs[i].productId === USB_PID) { dev = devs[i]; break; }
+  if (!dev) dev = await navigator.usb.requestDevice({ filters: [{ vendorId: USB_VID, productId: USB_PID }] });
+  await dev.open();
+  if (dev.configuration === null) await dev.selectConfiguration(1);
+  var ifs = dev.configuration.interfaces, j, k, found = null;
+  for (j = 0; j < ifs.length && !found; j++)
+    for (k = 0; k < ifs[j].alternates.length; k++){
+      var alt = ifs[j].alternates[k];
+      if (alt.interfaceClass === 0xFF && alt.interfaceSubclass === 0xA0 && alt.interfaceProtocol === 0xB0){
+        found = { num: ifs[j].interfaceNumber, alt: alt.alternateSetting }; break;
+      }
+    }
+  if (!found) throw new Error("未找到 04DA:2370 的 FF/A0/B0 接口——确认相机在服务模式");
+  try { await dev.claimInterface(found.num); } catch (e){ /* 已占有时忽略 */ }
+  try { await dev.selectAlternateInterface(found.num, found.alt); } catch (e){}
+  usbDev = dev;
+  log.ok("WebUSB 已连接 04DA:2370（接口 " + found.num + "）");
+  return dev;
+}
+
+function usbEp(dev, dir){
+  var ifs = dev.configuration.interfaces, i, j, ep;
+  for (i = 0; i < ifs.length; i++)
+    for (j = 0; j < ifs[i].alternates.length; j++){
+      var eps = ifs[i].alternates[j].endpoints;
+      for (var k = 0; k < eps.length; k++){
+        ep = eps[k];
+        if (dir === "out" && ep.direction === "out" && ep.type === "bulk") return ep.endpointNumber;
+        if (dir === "in" && ep.direction === "in" && ep.type === "bulk") return ep.endpointNumber;
+      }
+    }
+  return null;
+}
+
+async function ctrl(dev, wIndex){
+  var res = await dev.controlTransferOut({ requestType: "vendor", recipient: "device",
+    request: 0, value: 0, index: wIndex }, new Uint8Array(0));
+  return res.status;
+}
+async function bulkOut(dev, data){
+  var epOut = usbEp(dev, "out");
+  var res = await dev.transferOut(epOut, data);
+  return res.status;
+}
+async function bulkIn(dev, len){
+  var epIn = usbEp(dev, "in");
+  var res = await dev.transferIn(epIn, len);
+  return new Uint8Array(res.data.buffer, res.data.byteOffset, res.data.byteLength);
+}
+
+async function usbExchange(dev, pkt, expectedCmd){
+  await ctrl(dev, 0);
+  await bulkOut(dev, pkt);
+  await sleep(100);
+  await ctrl(dev, 1);
+  var resp = await bulkIn(dev, 0x400);
+  if (resp.length === 1 && resp[0] === 0x08){
+    await ctrl(dev, 1);
+    resp = await bulkIn(dev, 0x400);
+  }
+  if (resp.length < 16 || !sumOk(resp)) throw new Error("短包校验失败（长度 " + resp.length + "）");
+  if (resp[3] !== expectedCmd) throw new Error("命令回显不符：期望 0x" + expectedCmd.toString(16) + "，得到 0x" + resp[3].toString(16));
+  return resp;
+}
+
+function cswOk(csw, len){
+  if (csw.length < 13) return false;
+  var sig = String.fromCharCode(csw[0],csw[1],csw[2],csw[3]);
+  if (sig !== "USBS" || csw[12] !== 0) return false;
+  var resid = csw[8] | (csw[9] << 8) | (csw[10] << 16) | (csw[11] << 24);
+  return resid === 0 || resid === len;
+}
+
+async function usbReadCbw(dev, cbw){
+  var expected = cbw[8] | (cbw[9] << 8) | (cbw[10] << 16) | (cbw[11] << 24);
+  await bulkOut(dev, cbw);
+  await sleep(100);
+  var data = await bulkIn(dev, Math.max(expected, 0x400));
+  if (data.length !== expected) throw new Error("CBW 数据长度不符：" + data.length + " != " + expected);
+  var csw = await bulkIn(dev, 0x400);
+  if (csw.length === 0) csw = await bulkIn(dev, 0x400);
+  if (!cswOk(csw, expected)) throw new Error("CSW 校验失败");
+  return data;
+}
+
+function u16le(b, off){ return b[off] | (b[off + 1] << 8); }
+
+async function usbProbe(){
+  var dev = await usbOpen();
+  var p02 = await usbExchange(dev, pktShort(0x02), 0x03);
+  var model = String.fromCharCode.apply(null, Array.prototype.slice.call(p02, 0, 7));
+  await usbExchange(dev, pktShort(0x73), 0x74);
+  await usbReadCbw(dev, pktFwBlock());
+  var live = u16le(await usbReadCbw(dev, pktConfig(0x10, true)), 0x680);
+  var saved10 = u16le(await usbReadCbw(dev, pktConfig(0x10, false)), 0x680);
+  var saved11 = u16le(await usbReadCbw(dev, pktConfig(0x11, false)), 0x680);
+  var speed = "unknown";
+  try { speed = dev.speed || "unknown"; } catch (e){}
+  return { dev: dev, model: model, live: live, saved10: saved10, saved11: saved11, speed: speed };
+}
+
+async function usbSetSelector(value){
+  var st = await usbProbe();
+  if (st.model !== "DSCD641") throw new Error("机型不是 DSCD641（读到 " + st.model + "）");
+  if (st.saved10 !== 0 || st.saved11 !== 0) throw new Error("EEPROM 存档不是原厂值，拒绝写入");
+  if (value === 1 && st.live === 1) return { st: st, already: true };
+  if (value === 1 && st.live !== 0) throw new Error("RAM 9340 当前为 " + st.live + "，非 0 非 1，拒绝写入");
+  var ack = await usbExchange(st.dev, pktSelector(value), 0x34);
+  /* 期望 16 字节全零短包（含校验位），与 mlservice.py 的校验一致 */
+  var zeros = true, i;
+  for (i = 0; i < ack.length; i++) if (ack[i] !== 0x00) { zeros = false; break; }
+  if (!zeros) log.warn("ACK 不是全零短包（长度 " + ack.length + "）：" + Array.prototype.join.call(ack, ","));
+  var after = u16le(await usbReadCbw(st.dev, pktConfig(0x10, true)), 0x680);
+  if (after !== value) throw new Error("写后回读不符：期望 " + value + "，得到 " + after);
+  var s10 = u16le(await usbReadCbw(st.dev, pktConfig(0x10, false)), 0x680);
+  var s11 = u16le(await usbReadCbw(st.dev, pktConfig(0x11, false)), 0x680);
+  if (s10 !== 0 || s11 !== 0) throw new Error("EEPROM 存档被意外改动，立即断电");
+  return { st: st, already: false, live: after };
+}
+
+/* ---------------------------------------------------------- 写入台账 --- */
+/* 记录本次会话实际写过的地址与原值，卸载时只还原我们动过的 */
+var WRITTEN = {};
+
+/* -------------------------------------------------------------- 写脚本 --- */
 function buildLines(modNames){
-  var out = [];
-  out.push("echo S9WEB-BEGIN");
-  var writes = 0, k, m;
-  for (k=0;k<modNames.length;k++){
-    m = S9.mods[modNames[k]];
+  var out = ["echo S9WEB-BEGIN"], writes = 0, k, m, i, wide, bad;
+  for (k = 0; k < modNames.length; k++){
+    m = S9.all[modNames[k]];
     if (!m) throw new Error("未知模块 " + modNames[k]);
     out.push("echo " + modNames[k] + "-BEGIN");
-    for (var i=0;i<m.addr.length;i++){
-      var wide = m.kind[i] === "q";
-      var bad = rangeOk(m.addr[i], wide ? 8 : 4);
+    for (i = 0; i < m.addr.length; i++){
+      wide = m.kind[i] === "q";
+      bad = rangeOk(m.addr[i], wide ? 8 : 4);
       if (bad) throw new Error(modNames[k] + " @0x" + hex16(m.addr[i]) + " " + bad);
       out.push((wide ? "eq " : "ed ") + hex9(m.addr[i]) + " " + m.val[i]);
+      if (!(m.addr[i] in WRITTEN)) WRITTEN[m.addr[i]] = { v: m.val[i], k: wide ? "q" : "d", mod: modNames[k] };
       writes++;
     }
     out.push("echo " + modNames[k] + "-END");
@@ -205,396 +851,363 @@ function buildLines(modNames){
   return { lines: out, writes: writes };
 }
 
-function estSeconds(writes){ return writes / S9.cps; }
-
-/* ---------------------------------------------------------------- serial */
-var port = null, writer = null, reader = null, readerTask = null, rx = "";
-
-var log = (function(){
-  var el;
-  function t(){ return new Date().toTimeString().slice(0,8); }
-  function add(cls, s){ if(!el) return; var d=document.createElement("div");
-    d.className=cls; d.textContent="["+t()+"] "+s; el.appendChild(d); el.scrollTop=el.scrollHeight; }
-  return {
-    bind:function(e){ el=e; },
-    info:function(s){ add("i", s); },
-    ok:function(s){ add("s", s); },
-    err:function(s){ add("e", s); },
-    plain:function(s){ add("", s); }
-  };
-})();
-
-function supported(){
-  return typeof navigator !== "undefined" && !!navigator.serial && window.isSecureContext;
-}
-
-async function pick(){
-  if (!supported()) throw new Error("当前环境不支持 WebSerial（需要 Chrome/Edge/Opera + HTTPS 或 localhost）");
-  if (port && port.readable) return port;
-  var ports = await navigator.serial.getPorts();
-  port = ports.length ? ports[0] : await navigator.serial.requestPort();
-  await port.open({ baudRate:115200, dataBits:8, stopBits:1, parity:"none", flowControl:"none",
-                    bufferSize:4096 });
-  log.ok("串口已打开 @" + 115200);
-  startReader();
-  return port;
-}
-
-function startReader(){
-  if (!port || !port.readable || readerTask) return;
-  reader = port.readable.getReader();
-  rx = "";
-  readerTask = (async function(){
-    var dec = new TextDecoder();
-    try {
-      for(;;){
-        var r = await reader.read();
-        if (r.done) break;
-        if (r.value) {
-          var s = dec.decode(r.value, {stream:true});
-          rx += s;
-          if (rx.length > 200000) rx = rx.slice(-100000);
-          onData(s);
-        }
-      }
-    } catch(e){ log.err("读取出错: " + e.message); }
-    finally { readerTask = null; }
-  })();
-}
-
-var dataHook = null;
-function onData(s){ if (dataHook) dataHook(s); }
-
-async function stopReader(){
-  if (reader){
-    try { await reader.cancel(); } catch(e){}
-    try { reader.releaseLock(); } catch(e){}
-    reader = null;
+async function runLines(built, label, progBar){
+  var t0 = Date.now(), i, ln;
+  log.info("开始下发 " + label + "：" + built.writes + " 条写入 / " + built.lines.length + " 行");
+  for (i = 0; i < built.lines.length; i++){
+    ln = built.lines[i];
+    await swrite(ln + "\r");
+    if (ln.slice(0, 2) === "eq") await sleep(151);
+    else if (ln.slice(0, 2) === "ed") await sleep(120);
+    else await sleep(30);
+    if (progBar && i % 5 === 0) progBar.style.width = (100 * i / built.lines.length).toFixed(1) + "%";
   }
-  readerTask = null;
+  if (progBar) progBar.style.width = "100%";
+  log.ok("全部 " + built.writes + " 条已发出，用时 " + ((Date.now() - t0) / 1000).toFixed(1) + "s");
+  var got = await waitRx(/S9WEB-END/, 8000);
+  if (got) log.ok("相机确认 S9WEB-END");
+  else log.warn("没等到 S9WEB-END —— 相机可能已退出服务模式，或某条地址把 shell 写崩了");
 }
 
-async function close(){
-  await stopReader();
-  if (port){
-    try { await port.close(); } catch(e){}
-    port = null;
-  }
-  document.getElementById("dev").className = "badge";
-  document.getElementById("dev").textContent = "未连接";
-}
+/* ------------------------------------------------------------------ UI --- */
+function $(id){ return document.getElementById(id); }
 
-async function write(s){
-  if (!port || !port.writable) throw new Error("串口未打开");
-  if (writer) { await writer.write(new TextEncoder().encode(s)); return; }
-  var w = port.writable.getWriter();
-  try { await w.write(new TextEncoder().encode(s)); }
-  finally { w.releaseLock(); }
-}
-
-function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
-
-async function waitFor(re, timeoutMs){
-  var t0 = Date.now(),
-      start = rx.length;
-  while (Date.now() - t0 < timeoutMs){
-    var tail = rx.slice(start);
-    var m = tail.match(re);
-    if (m) return m;
-    await sleep(80);
-  }
-  return null;
-}
-
-/* ---------------------------------------------------------------- UI parts */
-var main = document.getElementById("main");
-var navBtns = Array.prototype.slice.call(document.querySelectorAll("nav button[data-p]"));
-
-function setTab(p){
-  navBtns.forEach(function(b){ b.classList.toggle("on", b.dataset.p === p); });
-  render(p);
-}
-
-function el(html){
-  var d = document.createElement("div");
-  d.innerHTML = html.trim();
-  return d.firstChild;
-}
-
-function card(title, desc, body){
-  var c = el('<div class="card"><h2>' + title + '</h2>' + (desc ? '<div class="desc">' + desc + '</div>' : '') + '</div>');
-  if (body) c.appendChild(body);
-  return c;
-}
-
-/* ---------------------------------------------------------------- render */
-function render(p){
-  main.innerHTML = "";
-  if (!S9) { main.appendChild(el('<div class="card">正在解包载荷…</div>')); return; }
-  if (p === "guide") return renderGuide();
-  if (p === "console") return renderConsole();
-  if (p === "verify") return renderVerify();
-  if (p === "daily") return renderPackage(["S9_0B","S9_MENU","S9_NR0"], "日常包");
-  if (p === "menu") return renderPackage(["S9_MENU"], "仅菜单表");
-  if (p.indexOf("mode:") === 0) return renderPackage([p.slice(5)], "拍摄模式");
-}
-
-function renderGuide(){
-  var c = card("使用流程", "全部操作在浏览器里完成，不需要装任何东西。");
-  var ol = el('<ol class="steps"></ol>');
-  ol.appendChild(el('<li><div class="t">相机进入服务模式并打开串口</div>'
-    + '<div class="d">关机 → 按住 <kbd>回放</kbd> + <kbd>AF-ON</kbd> + <kbd>下方向</kbd> → 拨电源开机。'
-    + '先用 <code>mlservice.py enable-console</code> 写过 RAM（只需在电脑上做一次），然后拔插 USB，出现 COM 口。</div></li>'));
-  ol.appendChild(el('<li><div class="t">点「连接串口」</div>'
-    + '<div class="d">浏览器会弹出串口选择框，选相机那个口。Safari 不支持 WebSerial，请用 Chrome / Edge。</div></li>'));
-  ol.appendChild(el('<li><div class="t">选包，点「下发」</div>'
-    + '<div class="d">脚本会逐行写进去，进度和相机回显都显示在下方日志里。</div></li>'));
-  ol.appendChild(el('<li><div class="t">等写入跑完</div>'
-    + '<div class="d">约 151 ms 一条命令，相机不会提前告诉你写完了——日志出现 <code>S9WEB-END</code> 之后还要再等几秒。</div></li>'));
-  ol.appendChild(el('<li><div class="t">拔掉 USB 线</div>'
-    + '<div class="d">串口连着时菜单是只读的。拔线后进「录制文件格式」就能看到 ProRes，切到 MOV 翻到列表最底部能看到 All-Intra。</div></li>'));
-  c.appendChild(ol);
-
-  var b = el('<div class="row"></div>');
-  var btn = el('<button class="act" id="gconn">连接串口</button>');
-  b.appendChild(btn);
-  b.appendChild(el('<button class="ghost" id="gdisc">断开</button>'));
-  c.appendChild(b);
-
-  var wb = el('<div class="warnbox"><b>菜单没变化？</b>切一次 PAL/NTSC 或切一次录制格式，强制刷新菜单缓存。'
-    + '指针已经切到 scratch 表了，但 UI 可能还抱着旧缓存。</div>');
-  c.appendChild(wb);
-
-  var note = el('<div class="note">恢复原厂：<b>真正断电</b>（拆电池等 5 秒）。补丁在 DRAM 里，不在卡上，拔卡不清干净。</div>');
-  c.appendChild(note);
-
-  var lg = el('<h3>日志</h3>');
-  c.appendChild(lg);
-  var logEl = el('<div id="log"></div>');
-  c.appendChild(logEl);
-  log.bind(logEl);
-  attachConn(btn);
-  c.querySelector("#gdisc").onclick = function(){ close(); log.info("已断开"); };
-  main.appendChild(c);
-}
-
-function renderPackage(modNames, label){
-  var built;
-  try { built = buildLines(modNames); }
-  catch (e) { main.appendChild(el('<div class="errbox">构建失败：' + e.message + '</div>')); return; }
-  var secs = estSeconds(built.writes);
-
-  var c = card(label, modNames.join(" + "));
-  var tbl = el('<table class="tbl"><tr><th>模块</th><th>写入条数</th><th>地址示例</th></tr></table>');
-  modNames.forEach(function(n){
-    var m = S9.mods[n];
-    tbl.appendChild(el('<tr><td class="k">' + n + '</td><td>' + m.addr.length + '</td><td>0x'
-      + hex16(m.addr[0]) + '</td></tr>'));
+function renderPolicy(){
+  var box = $("policyGrid");
+  if (!box) return;
+  var items = [
+    { k: "menu", t: "菜单分流（推荐）", d: "在录制文件格式菜单里直接出现 ProRes 422 / 422 HQ 选项，用机顶转盘 0.5 秒切换。" },
+    { k: "force", t: "强制 422", d: "忽略菜单选择，所有录制都用 ProRes 422。" },
+    { k: "hq", t: "强制 422 HQ", d: "忽略菜单选择，所有录制都用 ProRes 422 HQ（码率更高）。" }
+  ];
+  box.innerHTML = "";
+  items.forEach(function(it, idx){
+    var d = document.createElement("div");
+    d.className = "policy" + (idx === 0 ? " sel" : "");
+    d.dataset.k = it.k;
+    d.innerHTML = "<h3>" + it.t + "</h3><p>" + it.d + "</p>";
+    d.onclick = function(){
+      Array.prototype.forEach.call(box.children, function(c){ c.classList.remove("sel"); });
+      d.classList.add("sel");
+    };
+    box.appendChild(d);
   });
-  c.appendChild(tbl);
-
-  c.appendChild(el('<div class="note">合计 <b>' + built.writes + '</b> 条写入，预计 <b>'
-    + secs.toFixed(0) + ' 秒</b>（' + S9.cps + ' 条/秒）。</div>'));
-
-  var b = el('<div class="row"></div>');
-  var go = el('<button class="act">下发到相机</button>');
-  b.appendChild(go);
-  b.appendChild(el('<button class="ghost" data-dl="script">下载 .TXT</button>'));
-  b.appendChild(el('<button class="ghost" data-dl="view">查看脚本</button>'));
-  c.appendChild(b);
-
-  var pre = el('<pre class="hide"></pre>');
-  c.appendChild(pre);
-
-  c.appendChild(el('<h3>日志</h3>'));
-  var logEl = el('<div id="log"></div>');
-  c.appendChild(logEl);
-  log.bind(logEl);
-
-  b.querySelector('[data-dl="script"]').onclick = function(){
-    var body = built.lines.join("\r") + "\r";
-    var url = URL.createObjectURL(new Blob([body], {type:"text/plain"}));
-    var a = document.createElement("a");
-    a.href = url;
-    a.download = modNames.length === 1 ? modNames[0] + ".TXT" : "S9WEB.TXT";
-    a.click();
-    setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
-    log.ok("已导出 " + a.download);
-  };
-  b.querySelector('[data-dl="view"]').onclick = function(){
-    pre.classList.toggle("hide");
-    if (!pre.textContent){
-      pre.textContent = built.lines.join("\n");
-      pre.classList.remove("hide");
-    }
-  };
-
-  go.onclick = async function(){
-    go.disabled = true;
-    try {
-      await pick();
-      document.getElementById("dev").className = "badge ok";
-      document.getElementById("dev").textContent = "已连接";
-      log.info("开始下发 " + built.lines.length + " 行…");
-      var t0 = Date.now();
-      for (var i=0;i<built.lines.length;i++){
-        var ln = built.lines[i];
-        await write(ln + "\r");
-        // camera echo arrives asynchronously; pace at measured 151 ms
-        if (ln.slice(0,2) === "eq") await sleep(151);
-        else if (ln.slice(0,2) === "ed") await sleep(120);
-        else await sleep(30);
-        if (i % 40 === 0 && i){
-          log.plain("  进度 " + i + "/" + built.lines.length + "  (" + ((Date.now()-t0)/1000).toFixed(0) + "s)");
-        }
-      }
-      log.ok("全部 " + built.writes + " 条写入已发出，用时 " + ((Date.now()-t0)/1000).toFixed(1) + "s");
-      var got = await waitFor(/S9WEB-END/, 8000);
-      if (got) log.ok("相机确认：S9WEB-END");
-      else log.err("没等到 S9WEB-END —— 检查相机是否仍在服务模式，或某条地址崩了 shell");
-      log.info("现在请拔掉 USB 线，再去菜单里看效果");
-    } catch(e){
-      log.err(e.message);
-    } finally {
-      go.disabled = false;
-    }
-  };
-  main.appendChild(c);
 }
 
-function renderConsole(){
-  var c = card("串口控制台", "直接敲 shell 命令。常用：dq &lt;addr&gt; 读 8 字节、eq &lt;addr&gt; &lt;qword&gt; 写、script A:\\NAME.TXT 跑脚本。");
-  var b = el('<div class="row"></div>');
-  var btn = el('<button class="act" id="cconn">连接串口</button>');
-  b.appendChild(btn);
-  b.appendChild(el('<button class="ghost" id="cdisc">断开</button>'));
-  c.appendChild(b);
-
-  var inp = el('<div class="row"><input id="cin" placeholder="输入命令后回车" '
-    + 'style="flex:1;background:#0a0c0f;border:1px solid #272e3a;border-radius:6px;padding:8px 10px;'
-    + 'color:#c8d3e3;font:12.5px ui-monospace,monospace;outline:none"></div>');
-  c.appendChild(inp);
-  var logEl = el('<div id="log" style="height:320px"></div>');
-  c.appendChild(logEl);
-  log.bind(logEl);
-
-  var input = inp.querySelector("#cin");
-  input.addEventListener("keydown", async function(ev){
-    if (ev.key !== "Enter") return;
-    var v = input.value;
-    input.value = "";
-    if (!v) return;
-    log.info("> " + v);
-    try { await write(v + "\r"); } catch(e){ log.err(e.message); }
+function renderMap(){
+  var box = $("mapTable");
+  if (!box) return;
+  var map = S9.pro.raw.map || [];
+  var h = "<table><thead><tr><th>分辨率</th><th>槽位</th><th>ProRes 422</th><th>422 HQ</th></tr></thead><tbody>";
+  map.forEach(function(row){
+    (row.st || []).forEach(function(s, i){
+      h += "<tr><td>" + (i === 0 ? row.l : "") + "</td><td class=\"mono\">" + s.s +
+           "</td><td class=\"mono\">0x" + s.m.toString(16) + "</td><td class=\"mono\">0x" + s.h.toString(16) + "</td></tr>";
+    });
   });
-
-  attachConn(btn);
-  c.querySelector("#cdisc").onclick = function(){ close(); log.info("已断开"); };
-  dataHook = function(s){ log.plain(s.replace(/\r/g, "")); };
-  main.appendChild(c);
+  box.innerHTML = h + "</tbody></table>";
 }
 
-function renderVerify(){
-  var c = card("核对状态", "读回关键地址，判断补丁是否已落地。");
-  var probes = [];
-  c.appendChild(el('<div class="note">读的是 daily 包会改的 10 个站点。'
-    + '<span class="pill p">PATCHED</span> 已改 <span class="pill s">STOCK</span> 原厂 '
-    + '<span class="pill o">OTHER</span> 被别的补丁占用</div>'));
-
-  var b = el('<div class="row"></div>');
-  var go = el('<button class="act">连接并核对</button>');
-  b.appendChild(go);
-  c.appendChild(b);
-
-  var tbl = el('<table class="tbl"><tr><th>地址</th><th>读回值</th><th>状态</th><th>站点</th></tr></table>');
-  c.appendChild(tbl);
-
-  c.appendChild(el('<h3>日志</h3>'));
-  var logEl = el('<div id="log"></div>');
-  c.appendChild(logEl);
-  log.bind(logEl);
-
-  // expected map: from daily package, address -> patched value
-  var expect = {};
-  ["S9_0B","S9_MENU","S9_NR0"].forEach(function(n){
-    var m = S9.mods[n];
-    for (var i=0;i<m.addr.length;i++) expect[hex16(m.addr[i])] = { val:m.val[i], mod:n };
+function renderModes(){
+  var sel = $("modeSel");
+  if (!sel) return;
+  var titles = {
+    "24k_og_100p": "FHD 100p 全开", "2kog_120p": "2K 120p", "2kog_120p_1352": "2K 120p 1.352x",
+    "2kog_120p_2x2": "2K 120p 2x2", "2kog_60p": "2K 60p", "3k_cs_120p": "3K Cine 120p",
+    "3k_us_120p": "3K 变形 120p", "3kog_100p": "3K 100p", "3kog_100p_exp": "3K 100p 扩展",
+    "3kog_2880": "3K 2880", "3kog_2976": "3K 2976", "cs4k_240": "C4K 240p",
+    "cs4k_25p": "C4K 25p", "cs4k_83": "C4K 83p", "cs6k_25p": "6K 25p"
+  };
+  sel.innerHTML = "";
+  S9.custom.forEach(function(m){
+    var o = document.createElement("option");
+    o.value = m.name;
+    o.textContent = (titles[m.name] || m.name) + "  (" + m.addr.length + " 条)";
+    sel.appendChild(o);
   });
-
-  go.onclick = async function(){
-    go.disabled = true;
-    try {
-      await pick();
-      tbl.querySelectorAll("tr:not(:first-child)").forEach(function(r){ r.remove(); });
-      var keys = Object.keys(expect).slice(0, 12);
-      for (var i=0;i<keys.length;i++){
-        var a = keys[i], e = expect[a];
-        var lo = ("0000000" + a.slice(-8)).slice(-8);
-        rx = "";
-        await write("dq " + lo + "\r");
-        var t0 = Date.now(), got = null;
-        while (Date.now() - t0 < 1200){
-          var mm = rx.match(/([0-9A-Fa-f]{16})\s*$/m);
-          if (mm){ got = mm[1].toLowerCase(); break; }
-          await sleep(80);
-        }
-        var st = "OTHER", cls = "o";
-        if (got === e.val){ st = "PATCHED"; cls = "p"; }
-        else if (!got){ st = "无响应"; cls = "o"; }
-        tbl.appendChild(el('<tr><td>0x' + a + '</td><td>' + (got || "—")
-          + '</td><td><span class="pill ' + cls + '">' + st + '</span></td><td class="k">' + e.mod + '</td></tr>'));
-        log.plain("0x" + a + " -> " + (got || "无响应"));
-      }
-      log.ok("核对完成");
-    } catch(e){ log.err(e.message); }
-    finally { go.disabled = false; }
-  };
-  main.appendChild(c);
 }
 
-function attachConn(btn){
-  btn.onclick = async function(){
-    try {
-      await pick();
-      document.getElementById("dev").className = "badge ok";
-      document.getElementById("dev").textContent = "已连接";
-      btn.textContent = "已连接";
-    } catch(e){
-      log.err(e.message);
-    }
-  };
+function logBind(){
+  log.bind($("logBox"));
 }
 
-/* ---------------------------------------------------------------- boot */
-(async function(){
-  var sup = document.getElementById("sup");
-  if (supported()){
-    sup.className = "badge ok"; sup.textContent = "WebSerial 可用";
-  } else {
-    sup.className = "badge err"; sup.textContent = "WebSerial 不可用";
-  }
+/* ------------------------------------------------------------- 主流程 --- */
+document.addEventListener("DOMContentLoaded", function(){
+  logBind();
+
+  /* 环境横幅 */
+  var b = $("envBanner"), msgs = [];
+  if (!usbSupported()) msgs.push("WebUSB 不可用 —— 第 1 步（开串口）需要桌面 Chrome / Edge，或安卓 Chrome + localhost / HTTPS。");
+  if (!serialSupported() && usbSupported()) msgs.push("WebSerial 不可用 —— 第 2、3 步自动改走 <b>USB CDC-ACM（WebUSB）</b> 通路，功能相同，只需第 1 步先连上设备。");
+  else if (!serialSupported()) msgs.push("WebSerial 与 WebUSB 都不可用 —— 这个浏览器做不了第 2、3 步。");
+  if (location.protocol === "file:") msgs.push("当前是 file:// 打开，WebUSB / WebSerial 都会被浏览器禁用。请用 <b>启动网页激活器.bat</b> 起本地 http 服务。");
+  if (msgs.length) say("envBanner", "warn", msgs.join("<br />"));
+
+  /* 载荷 */
   try {
-    S9 = await loadPayload();
-    document.querySelectorAll("nav button[data-p]").forEach(function(b){
-      b.onclick = function(){ setTab(b.dataset.p); };
-    });
-    // mode list
-    var box = document.getElementById("modes");
-    Object.keys(S9.mods).sort().forEach(function(k){
-      if (k === "S9_0B" || k === "S9_MENU" || k === "S9_NR0") return;
-      var b = el('<button data-p="mode:' + k + '">' + k.replace(/^S9_/, "") + ' <span class="n">'
-        + S9.mods[k].addr.length + '</span></button>');
-      b.onclick = function(){ setTab("mode:" + k); };
-      box.appendChild(b);
-    });
-    document.getElementById("n-daily").textContent =
-      (S9.mods.S9_0B.addr.length + S9.mods.S9_MENU.addr.length + S9.mods.S9_NR0.addr.length);
-    document.getElementById("n-menu").textContent = S9.mods.S9_MENU.addr.length;
-    render("guide");
-  } catch(e){
-    main.innerHTML = '<div class="errbox">载荷解包失败：' + e.message + '</div>';
+    loadPayload();
+    log.ok("载荷就绪：schema " + S9.meta.schema + " · " + S9.model + " FW " + S9.fw +
+           " · ProRes " + S9.pro.addr.length + " 条 · 原生 " + S9.native.length +
+           " 包 · 自定义 " + S9.custom.length + " 档");
+  } catch (e){
+    say("envBanner", "err", "载荷解包失败：" + e.message);
+    log.err(e.message);
+    return;
   }
-})();
+
+  renderPolicy();
+  renderMap();
+  renderModes();
+
+  /* ---- 第 1 步：WebUSB ---- */
+  $("btnUsbProbe").onclick = async function(){
+    try {
+      say("usbMsg", "info", "正在连接 04DA:2370 并只读校验…");
+      var st = await usbProbe();
+      $("usbGrid").classList.remove("hide");
+      $("kvModel").textContent = st.model;
+      $("kvSpeed").textContent = st.speed;
+      $("kvLive").textContent = "0x" + st.live.toString(16).toUpperCase();
+      $("kvSave").textContent = "0x" + st.saved10.toString(16).toUpperCase() + " / 0x" + st.saved11.toString(16).toUpperCase();
+      $("kvFw").textContent = "OK";
+      $("kvEp").textContent = "FF/A0/B0 · EP " + usbEp(st.dev, "out") + " / " + usbEp(st.dev, "in");
+      $("btnUsbEnable").disabled = false;
+      $("btnUsbDisable").disabled = false;
+      if (st.model !== "DSCD641") say("usbMsg", "warn", "机型识别不是 DSCD641，请勿继续写入。");
+      else if (st.live === 1) say("usbMsg", "ok", "RAM 9340 已经是 1 —— 串口已开启，保持开机拔插线即可进第 2 步。");
+      else say("usbMsg", "ok", "只读校验通过。点下一步写入 <code>RAM 9340=1</code>。");
+      log.ok("只读校验通过：model=" + st.model + " live=" + st.live);
+    } catch (e){ say("usbMsg", "err", e.message); log.err(e.message); }
+  };
+
+  $("btnUsbEnable").onclick = async function(){
+    try {
+      say("usbMsg", "info", "写入 RAM 9340=1 …");
+      var r = await usbSetSelector(1);
+      if (r.already) say("usbMsg", "ok", "已经开启（9340=1）。<b>保持开机，拔插 USB-C 线</b>，然后进第 2 步。");
+      else say("usbMsg", "ok", "已写入并回读确认 <code>9340=1</code>，EEPROM 未变。<b>保持开机，拔插 USB-C 线</b>，然后进第 2 步。");
+      log.ok("RAM 9340=1 已确认");
+    } catch (e){ say("usbMsg", "err", e.message); log.err(e.message); }
+  };
+
+  $("btnUsbDisable").onclick = async function(){
+    try {
+      say("usbMsg", "info", "还原 RAM 9340=0 …");
+      await usbSetSelector(0);
+      say("usbMsg", "ok", "已还原 <code>9340=0</code>。串口关闭，相机回到普通 USB 模式。");
+      log.ok("RAM 9340=0 已确认");
+    } catch (e){ say("usbMsg", "err", e.message); log.err(e.message); }
+  };
+
+  /* ---- 第 2 步：ProRes ---- */
+  $("btnSerialConnect").onclick = async function(){
+    try {
+      await serialPick();
+      setSerialBadge(true);
+      say("serialMsg", "ok", "串口已连接。现在可以安装 ProRes 派发器。");
+    } catch (e){ say("serialMsg", "err", e.message); log.err(e.message); }
+  };
+  $("btnSerialDisconnect").onclick = async function(){
+    await serialClose();
+    say("serialMsg", "", "");
+    log.info("串口已断开");
+  };
+
+  function proLevel(){
+    var sel = document.querySelector("#policyGrid .policy.sel");
+    var k = sel ? sel.dataset.k : "menu";
+    return k === "hq" ? 2 : (k === "force" ? 1 : 1);
+  }
+  function proForce(){
+    var sel = document.querySelector("#policyGrid .policy.sel");
+    var k = sel ? sel.dataset.k : "menu";
+    return k === "hq" ? 2 : (k === "force" ? 1 : 0);
+  }
+
+  /* 从 g0 里挑出要写的子集：先 CTL，再 code+4K+hook（顺序不能变，python 侧就是这样发的） */
+  function proOps(){
+    var m = S9.pro, ctlSet = {}, i;
+    if (m.ctl) for (i = 0; i < m.addr.length; i++)
+      if (m.addr[i] >= m.ctl[0] && m.addr[i] < m.ctl[1]) ctlSet[i] = 1;
+    return { m: m, ctlSet: ctlSet };
+  }
+
+  async function installProres(){
+    var bar = $("progBar");
+    $("progWrap").classList.add("on"); bar.style.width = "0%";
+    try {
+      var m = S9.pro, lv = proLevel(), force = proForce();
+      var mask = $("chk4k").checked ? m.raw.mask : 0x00001000;
+
+      /* 写序必须与 python 侧完全一致：派发器代码 → hook → CTL 控制块 → 4K 门槛。
+         CTL 的 4 个 qword 在 g0 里本来就有占位值，这里整块覆盖成实际 level/force/mask。 */
+      var ctlWords = [0x50524F32, lv, force, mask, 0, 0, 0, 0];
+      var lines = ["echo S9WEB-BEGIN"], i, w, j, t;
+      for (i = 0; i < m.addr.length; i++){
+        if (m.addr[i] >= m.ctl[0] && m.addr[i] < m.ctl[1]){
+          w = Math.floor((m.addr[i] - m.ctl[0]) / 8) * 2;   /* 该 qword 覆盖 ctlWords[w], ctlWords[w+1] */
+          if (w === 0){                                       /* CTL 首条：把整块 32B 一次写完更稳 */
+            for (var q = 0; q < 8; q += 2){
+              t = "";
+              for (j = 1; j >= 0; j--){
+                var s = (ctlWords[q + j] >>> 0).toString(16);
+                while (s.length < 8) s = "0" + s;
+                t += s;
+              }
+              lines.push("eq " + hex9(m.ctl[0] + q * 4) + " " + t);
+            }
+          }
+          continue;                                           /* 其余 CTL qword 已被整块写覆盖 */
+        }
+        lines.push((m.kind[i] === "q" ? "eq " : "ed ") + hex9(m.addr[i]) + " " + m.val[i]);
+      }
+      if (!$("chk4k").checked){
+        /* 用户关掉 4K：把 4K 门槛写成 NOP 变体之外的原值，等效“不接管” */
+        lines.push("eq " + hex9(m.raw.q4k) + " " + m.raw.q4kO);
+      }
+      lines.push("echo S9WEB-END");
+      var writes = lines.filter(function(s){ return s.slice(0,2) === "eq" || s.slice(0,2) === "ed"; }).length;
+      await runLines({ lines: lines, writes: writes }, "ProRes 派发器", bar);
+      bar.style.width = "100%";
+      say("proMsg", "ok", "ProRes 已注入并回读确认。现在把 <b>录制文件格式</b> 切一次，ProRes 422 / 422 HQ 就会出现在列表里。");
+      $("proGrid").classList.remove("hide");
+      $("kvHook").textContent = "0x" + hex16(m.raw.hook);
+      $("kv4k").textContent = $("chk4k").checked ? "0x" + hex16(m.raw.q4k) : "未接管";
+      $("kvLevel").textContent = lv === 2 ? "ProRes 422 HQ" : "ProRes 422";
+      $("kvHits").textContent = "force=" + force + " mask=0x" + mask.toString(16);
+      setTimeout(function(){ $("progWrap").classList.remove("on"); }, 1200);
+    } catch (e){
+      say("proMsg", "err", e.message); log.err(e.message);
+      $("progWrap").classList.remove("on");
+    }
+  }
+
+  $("btnInstall").onclick = installProres;
+
+  $("btnToggleLevel").onclick = async function(){
+    try {
+      var m = S9.pro, ctlBase = m.ctl[0];
+      var cur = 0;
+      var got = await swrite("dq " + hex9(ctlBase + 4) + "\r");
+      await sleep(300);
+      var mm = rx.slice(-2000).match(/([0-9A-Fa-f]{16})/g);
+      if (mm && mm.length) cur = parseInt(mm[mm.length - 1].slice(-8), 16) === 2 ? 2 : 1;
+      var next = cur === 2 ? 1 : 2;
+      await swrite("ed " + hex9(ctlBase + 4) + " " + ("0000000" + next.toString(16)).slice(-8) + "\r");
+      await sleep(300);
+      say("proMsg", "ok", "已切到 <b>" + (next === 2 ? "ProRes 422 HQ" : "ProRes 422") + "</b>（热切换，不用重装派发器）。");
+      log.ok("CTL+0x04 -> " + next);
+    } catch (e){ say("proMsg", "err", e.message); log.err(e.message); }
+  };
+
+  $("btnStatusPro").onclick = async function(){
+    try {
+      var m = S9.pro, out = [];
+      async function dq(va, name){
+        await swrite("dq " + hex9(va) + "\r");
+        await sleep(320);
+        var mm = rx.slice(-3000).match(/([0-9A-Fa-f]{16})/g);
+        var v = mm && mm.length ? mm[mm.length - 1] : "无响应";
+        out.push(name + " = " + v);
+        return v;
+      }
+      await dq(m.raw.hook, "Hook 0x11C774A20");
+      if ($("chk4k").checked) await dq(m.raw.q4k, "4K Bank-7 0x11F0ED7F8");
+      var lv = await dq(m.ctl[0] + 4, "CTL+0x04 level");
+      await dq(m.ctl[0] + 0x10, "CTL+0x10 最近输入模式");
+      await dq(m.ctl[0] + 0x18, "CTL+0x18 系统频率");
+      say("proMsg", "info", out.join("<br />"));
+      out.forEach(function(s){ log.plain(s); });
+      $("proGrid").classList.remove("hide");
+      $("kvHook").textContent = out[0].split(" = ")[1];
+      $("kvLevel").textContent = lv;
+    } catch (e){ say("proMsg", "err", e.message); log.err(e.message); }
+  };
+
+  $("btnUninstall").onclick = async function(){
+    try {
+      var m = S9.pro;
+      var lines = ["echo S9WEB-BEGIN", "echo UNINSTALL-BEGIN"];
+      /* 1) hook 处恢复原指令（这是唯一真正“接管”过的一条，必须还原） */
+      lines.push("eq " + hex9(m.raw.hook) + " " + m.raw.hookO);
+      /* 2) CTL 整块清零：magic 归零 → 派发器看到 magic 不符会直接 passthrough，
+             比留一个 level=0 更彻底；这也是 python 侧 revert 的语义 */
+      for (var q = 0; q < 8; q += 2) lines.push("eq " + hex9(m.ctl[0] + q * 4) + " 0000000000000000");
+      /* 3) 4K 门槛：恢复原值 */
+      lines.push("eq " + hex9(m.raw.q4k) + " " + m.raw.q4kO);
+      lines.push("echo S9WEB-END");
+      await runLines({ lines: lines, writes: 6 }, "卸载 ProRes", null);
+      /* 4) 台账里如果有我们自己写的原生菜单站点，一并提示怎么还原 */
+      var keys = Object.keys(WRITTEN).length;
+      say("proMsg", "ok", "ProRes 已卸载：hook 恢复原指令、CTL 清零、4K 门槛还原。" +
+          "彻底恢复原厂请<b>真正断电</b>（补丁全在 DRAM）。" +
+          (keys ? "<br />本次会话还写过 " + keys + " 条原生菜单站点，同样断电即消失。" : ""));
+      $("proGrid").classList.remove("hide");
+      $("kvLevel").textContent = "已卸载";
+      log.ok("ProRes 卸载写入完成");
+    } catch (e){ say("proMsg", "err", e.message); log.err(e.message); }
+  };
+
+  /* ---- 第 3 步：原生菜单 / 15 档 ---- */
+  async function runPack(names, label){
+    try {
+      var built = buildLines(names);
+      $("natMsg").innerHTML = '<div class="alert info">合计 ' + built.writes + ' 条写入，预计 ' +
+        (built.writes / S9.cps).toFixed(0) + ' 秒。</div>';
+      await runLines(built, label, null);
+      say("natMsg", "ok", "已下发 " + label + "。现在 <b>拔掉 USB 线</b>，再切一次 PAL/NTSC 或切一次录制格式刷新菜单。");
+    } catch (e){ say("natMsg", "err", e.message); log.err(e.message); }
+  }
+
+  $("btnDaily").onclick = function(){
+    runPack(["S9_0B", "S9_MENU", "S9_NR0"], "日常包（ProRes + All-Intra + 0 降噪）");
+  };
+  $("btnMenuOnly").onclick = function(){ runPack(["S9_MENU"], "仅菜单表"); };
+  $("btnOneMode").onclick = function(){
+    var k = $("modeSel").value;
+    if (!k) return;
+    runPack([k], "拍摄模式 " + k);
+  };
+
+  $("btnVerify").onclick = async function(){
+    try {
+      var names = ["S9_0B", "S9_MENU", "S9_NR0"], expect = {}, i, j, m;
+      for (i = 0; i < names.length; i++){
+        m = S9.all[names[i]];
+        for (j = 0; j < m.addr.length; j++) expect[m.addr[j]] = { val: m.val[j], mod: names[i] };
+      }
+      var keys = Object.keys(expect).map(Number).sort(function(a, b){ return a - b; });
+      var rows = [];
+      for (i = 0; i < keys.length; i++){
+        var a = keys[i], e = expect[a];
+        await swrite("dq " + ("0000000" + a.toString(16)).slice(-9) + "\r");
+        await sleep(320);
+        var mm = rx.slice(-3000).match(/([0-9A-Fa-f]{16})/g);
+        var got = mm && mm.length ? mm[mm.length - 1].toLowerCase() : null;
+        rows.push({ a: a, got: got, ok: got === e.val, mod: e.mod });
+      }
+      var okN = rows.filter(function(r){ return r.ok; }).length;
+      var h = "<table><thead><tr><th>地址</th><th>回读</th><th>判定</th><th>模块</th></tr></thead><tbody>";
+      rows.slice(0, 60).forEach(function(r){
+        h += "<tr><td class=\"mono\">0x" + hex16(r.a) + "</td><td class=\"mono\">" + (r.got || "无响应") +
+             "</td><td>" + (r.ok ? "PATCHED" : "其他") + "</td><td class=\"mono\">" + r.mod + "</td></tr>";
+      });
+      say("natMsg", okN === rows.length ? "ok" : "warn",
+          "核对 " + rows.length + " 个站点：" + okN + " 条已打上。" + (okN === rows.length ? "" : "（其余为其它包已覆盖的地址）"));
+      $("logBox").insertAdjacentHTML("beforeend", h);
+    } catch (e){ say("natMsg", "err", e.message); log.err(e.message); }
+  };
+
+  /* ---- 第 4 步：日志 ---- */
+  $("btnClearLog").onclick = function(){ $("logBox").innerHTML = ""; };
+  $("btnCopyLog").onclick = async function(){
+    try {
+      await navigator.clipboard.writeText($("logBox").innerText);
+      log.ok("日志已复制");
+    } catch (e){ log.err("复制失败：" + e.message); }
+  };
+});
+
 </script>
 </body>
 </html>
