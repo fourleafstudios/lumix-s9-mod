@@ -126,9 +126,10 @@ pre.raw{background:#080b11;border:1px solid var(--line);border-radius:9px;paddin
     <div class="prep-item"><div class="prep-num">2</div><div class="prep-title">组合键进服务模式</div>
       <p class="prep-desc">插 USB 3.0 数据线，安装电池，按住背面 <code>回放 + AF-ON + 方向下</code> → 拨开机 → 松手。</p></div>
     <div class="prep-item"><div class="prep-num">3</div><div class="prep-title">服务模式进入提示</div>
-      <p class="prep-desc"><strong>由连接的设备提供 USB 供电。充电时请关闭设备。</strong></p></div>
+      <p class="prep-desc">相机屏幕出现 <strong>「由连接的设备提供 USB 供电。充电时请关闭设备。」</strong> 这行字，即已进入服务模式；电脑上应能枚举到 <code>04DA:2370</code>。</p></div>
   </div>
   <div class="alert warn">USB 线必须是<strong>数据线</strong>（不能是纯充电线）；安卓手机需开 OTG。USB 2.0 链路会被固件拒绝（端点包长不符）。</div>
+  <div class="alert info">判据只有两条，<strong>缺一条就没进去</strong>：① 相机屏幕出现上面那行供电提示；② 电脑设备管理器（或安卓 OTG 后）能看到 <code>04DA:2370</code>。如果看到的是 <code>04DA:FFFE</code>，说明已经进了串口模式，直接做第 2 步，不用退回重来。</div>
   <div class="btn-row">
     <button id="btnUsbProbe" class="blue">连接并只读校验</button>
     <button id="btnUsbEnable" class="primary" disabled>写入 RAM 9340=1 开启串口</button>
@@ -883,6 +884,126 @@ async function usbReadCbw(dev, cbw){
 
 function u16le(b, off){ return b[off] | (b[off + 1] << 8); }
 
+/* ------------------------------------------- 直写后的内存读回校验（USB 厂商通道）---
+   为什么不用 echo：真机上 shell 从不回显任何字符，所以「命令发出去了」不能
+   当成「值写进去了」。这里换成读回判据——用服务模式的厂商接口把内存读回来，
+   和期望值逐位比对。纯 WebUSB，不占用 WebSerial 的端口锁，也不依赖任何回显。
+
+   已知能读的东西只有一类：配置块（CBW 0x3E + 0x9000/0x2000）。
+   它被验证过的语义是「从窗口基址 0x9000 起的 0x2000 字节」，即偏移 0x680
+   处就是 RAM 里的 word 9340。补丁写的 DRAM 地址（0x11C44xxxx 等）远在这个
+   窗口之外，**没有证据表明这个 CBW 能改地址**，所以这里不假装能读它们：
+   落在窗口内的走真读回，窗口外的明确标为「不可读回」，由调用方降级告警。 */
+
+var SLOT_RE = /^(eq|ed)\s+([0-9A-Fa-f]+)\s+([0-9A-Fa-f]+)$/;
+var WIN_BASE = 0x9000;
+var WIN_LEN  = 0x2000;
+var FULL32   = 0xFFFFFFFF;
+
+/* 取值串里从 pos 开始的 8 个十六进制字符，按「最左字符是最高位」解析成 u32。
+   这只是把 8 个字符当一个大端数字读，与内存字节序无关：eq 的 16 个字符
+   本身就是「lo 的 8 个字符 | hi 的 8 个字符」两个独立字面量。 */
+function hex32(hex, pos){
+  var s = String(hex || "").substr(pos, 8), i, v = 0, d;
+  while (s.length < 8) s += "0";
+  for (i = 0; i < 8; i++){
+    d = parseInt(s.charAt(i), 16);
+    if (isNaN(d)) d = 0;
+    v = v * 16 + d;
+  }
+  return v >>> 0;
+}
+
+/* 一条 eq/ed → 它在这个 qword 的 lo / hi 半个字上各自的期望值与掩码。
+   eq <addr> <16 字符>：写满 8 字节，前 8 个字符是 hi，后 8 个字符是 lo。
+       —— 因为 shell 的值串是「低地址字节写在最左边」的字节序列，
+          前 4 个字节落在 qword 的低半（bit0..31），后 4 个字节落在高半。
+          所以「前 8 个字符」对应 lo、「后 8 个字符」对应 hi。
+   ed <addr> <8 字符>：写 4 字节，只覆盖落点那个半字（地址 %8 >= 4 就是 hi）。 */
+function slotOf(line){
+  var m = SLOT_RE.exec(line), va, isEq, hex, onHi;
+  if (!m) return null;
+  isEq = (m[1] === "eq");
+  va = parseInt(m[2], 16);
+  hex = String(m[3] || "");
+  if (isEq){
+    while (hex.length < 16) hex = "0" + hex;
+    hex = hex.slice(-16);
+    /* 前 8 个字符 = 低半（lo），后 8 个字符 = 高半（hi）。
+       理由：命令行里的值串是「低地址字节在左」的字节序列，前 4 个字节
+       落在 qword 的 bit0..bit31，也就是最左边那 8 个字符；
+       而把 8 个字符当数字读时最左字符是最高位 —— 两者合起来，lo 就是
+       前 8 个字符的十六进制面值。例：000000011E5B4000 → lo=0x1E5B4000、hi=0x00000001。 */
+    return { va: va, wantLo: hex32(hex, 8), wantHi: hex32(hex, 0),
+             maskLo: FULL32, maskHi: FULL32 };
+  }
+  while (hex.length < 8) hex = "0" + hex;
+  hex = hex.slice(-8);
+  onHi = (va % 8) >= 4;
+  return {
+    va: va,
+    wantLo: onHi ? 0 : hex32(hex, 0),
+    wantHi: onHi ? hex32(hex, 0) : 0,
+    maskLo: onHi ? 0 : FULL32,
+    maskHi: onHi ? FULL32 : 0
+  };
+}
+
+/* 把整包折叠成「qword 地址 → {lo:{m,v}, hi:{m,v}}」。
+   同一半字被多次写时按位或合并（后者覆盖前者的那些位），
+   与 shell 顺序执行 eq/ed 的最终结果一致。 */
+function foldExpects(slots){
+  var map = {}, i, s, qa, rec;
+  for (i = 0; i < slots.length; i++){
+    s = slots[i];
+    if (!s) continue;
+    qa = s.va - (s.va % 8);
+    rec = map[qa];
+    if (!rec) rec = map[qa] = { lo:{ m:0, v:0 }, hi:{ m:0, v:0 } };
+    rec.lo.m = (rec.lo.m | s.maskLo) >>> 0;
+    rec.lo.v = ((rec.lo.v & ~s.maskLo) | (s.wantLo & s.maskLo)) >>> 0;
+    rec.hi.m = (rec.hi.m | s.maskHi) >>> 0;
+    rec.hi.v = ((rec.hi.v & ~s.maskHi) | (s.wantHi & s.maskHi)) >>> 0;
+  }
+  return map;
+}
+
+/* 只认窗口内的地址；窗口外返回 null，表示「这个通道读不了」，不是失败 */
+function winOffset(addr, len){
+  if (addr < WIN_BASE || addr + len > WIN_BASE + WIN_LEN) return null;
+  return addr - WIN_BASE;
+}
+
+function u32le(b, off){
+  return (b[off] | (b[off + 1] << 8) | (b[off + 2] << 16) | (b[off + 3] << 24)) >>> 0;
+}
+
+/* 读回校验。配置块每次拉 0x2000 字节，覆盖窗口内所有待验 qword，
+   所以拿一次 CBW 服务整批地址，不做上百次往返。 */
+async function verifyByReadback(dev, map, onStep){
+  var addrs = [], qa, i, a, cfg = null, bad = [], unreadable = [];
+  for (qa in map) if (Object.prototype.hasOwnProperty.call(map, qa)) addrs.push(Number(qa));
+  addrs.sort(function(x, y){ return x - y; });
+  for (i = 0; i < addrs.length; i++){
+    a = addrs[i];
+    if (onStep) onStep(i, addrs.length);
+    var off = winOffset(a, 8);
+    if (off === null){ unreadable.push(a); continue; }
+    if (cfg === null){
+      try { cfg = await usbReadCbw(dev, pktConfig(0x10, true)); }
+      catch (e){ throw new Error("配置块读回失败：" + e.message); }
+      if (cfg.length < WIN_LEN) throw new Error("配置块长度不符：" + cfg.length);
+    }
+    var lo = u32le(cfg, off), hi = u32le(cfg, off + 4), rec = map[a];
+    var okLo = rec.lo.m ? ((lo & rec.lo.m) >>> 0) === ((rec.lo.v & rec.lo.m) >>> 0) : true;
+    var okHi = rec.hi.m ? ((hi & rec.hi.m) >>> 0) === ((rec.hi.v & rec.hi.m) >>> 0) : true;
+    if (!okLo || !okHi) bad.push({ a: a, lo: lo, hi: hi, rec: rec });
+  }
+  return { ok: bad.length === 0, bad: bad, unreadable: unreadable,
+           checked: addrs.length - unreadable.length, total: addrs.length };
+}
+
+
 async function usbProbe(){
   var dev = await usbOpen();
   var p02 = await usbExchange(dev, pktShort(0x02), 0x03);
@@ -1010,9 +1131,49 @@ async function runLines(built, label, progBar){
   }
   if (progBar) progBar.style.width = "100%";
   log.ok("全部 " + built.writes + " 条已发出，用时 " + ((Date.now() - t0) / 1000).toFixed(1) + "s");
-  var got = await waitRx(/S9WEB-END/, 20000, rxBase);
-  if (got) log.ok("相机确认 S9WEB-END");
-  else log.warn("没等到 S9WEB-END —— 相机可能已退出服务模式，或某条地址把 shell 写崩了");
+  /* shell 的 echo 回显在真机上从不回传，光等 S9WEB-END 永远等不到。
+     真正的判据是「值有没有写进去」：用 USB 厂商接口把内存读回来比对。
+     这一步与串口无关，所以串口那边不回话也不影响结论。 */
+  var vr = await readbackCheck(built);
+  built.verify = vr;
+  return built;
+}
+
+/* 把 built.lines 里的 eq/ed 折成期望表，再走 USB 读回。
+   读回通道只能覆盖配置块窗口（0x9000..0xB000），补丁地址不在窗口内时
+   如实报「不可读回」，不假装成功、也不当成失败。 */
+async function readbackCheck(built){
+  var slots = [], i, sl;
+  for (i = 0; i < built.lines.length; i++){
+    sl = slotOf(built.lines[i]);
+    if (sl) slots.push(sl);
+  }
+  var map = foldExpects(slots);
+  var keyN = Object.keys(map).length;
+  if (!keyN) return { skipped: true, reason: "包里没有 eq/ed 写入" };
+  if (!usbDev || !usbDev.opened){
+    log.info("USB 通道未连接，跳过读回校验（点第 1 步「连接并只读校验」后重跑本步即可校验）");
+    return { skipped: true, reason: "USB 未连接" };
+  }
+  try {
+    var r = await verifyByReadback(usbDev, map, function(i, n){
+      if (i % 20 === 0) log.info("读回校验 " + (i + 1) + "/" + n);
+    });
+    if (r.unreadable.length){
+      log.warn("有 " + r.unreadable.length + " 个 qword 落在读回窗口之外（0x" + hex9(r.unreadable[0]) +
+               " 起），无法用当前通道校验；这些站点只能靠机内菜单肉眼确认");
+    }
+    if (r.ok && r.checked){
+      log.ok("读回校验通过：" + r.checked + " 个 qword 与期望完全一致");
+    } else if (!r.ok){
+      log.err("读回校验失败 " + r.bad.length + " 处，第一处 @0x" + hex9(r.bad[0].a) +
+              "：读回 lo=0x" + (r.bad[0].lo >>> 0).toString(16) + " / hi=0x" + (r.bad[0].hi >>> 0).toString(16));
+    }
+    return r;
+  } catch (e){
+    log.err("读回校验通道出错：" + e.message);
+    return { error: e.message };
+  }
 }
 
 /* ------------------------------------------------------------------ UI --- */
@@ -1225,9 +1386,24 @@ document.addEventListener("DOMContentLoaded", function(){
       say(msgId, "info", "合计 " + built.writes + " 条写入，预计 " + (built.writes / S9.cps).toFixed(0) +
         " 秒。全程串口直连下发，不落 SD 卡。");
       if (bar){ $("progWrap").classList.add("on"); bar.style.width = "0%"; }
-      await runLines(built, label, bar || null);
+      var res = await runLines(built, label, bar || null);
       if (bar){ bar.style.width = "100%"; setTimeout(function(){ $("progWrap").classList.remove("on"); }, 1200); }
-      say(msgId, "ok", okText || ("已下发 " + label + "。"));
+      var vr = res && res.verify ? res.verify : null;
+      if (vr && vr.error){
+        say(msgId, "warn", "已下发 " + label + "，但读回校验通道出错：<code>" + vr.error +
+            "</code>。以机内菜单是否出现新档位为准。");
+      } else if (vr && vr.skipped){
+        say(msgId, "info", "已下发 " + label + "。<b>未做读回校验</b>（" + vr.reason +
+            "）。请按下面的机内步骤确认。");
+      } else if (vr && vr.ok && vr.checked){
+        say(msgId, "ok", "已下发 <b>" + label + "</b>，读回校验通过：" + vr.checked + " 个 qword 与期望一致。" +
+            (okText ? " " + okText : ""));
+      } else if (vr && vr.ok === false){
+        say(msgId, "err", "已下发 " + label + "，但读回 <b>" + vr.bad.length + " 处不符</b>（第一处 0x" +
+            hex9(vr.bad[0].a) + "）。可能串口链路丢命令，重跑一次；仍不符就断开重进服务模式。");
+      } else {
+        say(msgId, "ok", okText || ("已下发 " + label + "。"));
+      }
     } catch (e){
       say(msgId, "err", e.message); log.err(e.message);
       if (bar) $("progWrap").classList.remove("on");
@@ -1251,23 +1427,47 @@ document.addEventListener("DOMContentLoaded", function(){
         for (j = 0; j < m.addr.length; j++) expect[m.addr[j]] = { val: m.val[j], mod: names[i] };
       }
       var keys = Object.keys(expect).map(Number).sort(function(a, b){ return a - b; });
+      /* 逐条 dq 靠串口回显读值：真机上 shell 不回话，这条路走不通。
+         改成把整包折成期望表，再用 USB 读回；读不到的地址明确列出来。 */
+      var slots = [];
+      for (i = 0; i < keys.length; i++)
+        slots.push({ va: keys[i], wantLo: 0, wantHi: 0, maskLo: 0, maskHi: 0 });
+      var built = buildLines(names);
+      var map = foldExpects(built.lines.map(slotOf).filter(Boolean));
       var rows = [];
-      for (i = 0; i < keys.length; i++){
-        var a = keys[i], e = expect[a];
-        await swrite("dq " + ("0000000" + a.toString(16)).slice(-9) + "\r");
-        await sleep(320);
-        var mm = rx.slice(-3000).match(/([0-9A-Fa-f]{16})/g);
-        var got = mm && mm.length ? mm[mm.length - 1].toLowerCase() : null;
-        rows.push({ a: a, got: got, ok: got === e.val, mod: e.mod });
+      if (!usbDev || !usbDev.opened){
+        say("proMsg", "warn", "读回校验需要 USB 厂商通道：先点第 1 步的「连接并只读校验」，再回来点这里。");
+        return;
       }
-      var okN = rows.filter(function(r){ return r.ok; }).length;
+      var vr = await verifyByReadback(usbDev, map, function(i, n){
+        if (i % 20 === 0) log.info("核对 " + (i + 1) + "/" + n);
+      });
+      var modOf = {};
+      for (i = 0; i < names.length; i++){
+        m = S9.all[names[i]];
+        for (j = 0; j < m.addr.length; j++) modOf[m.addr[j]] = names[i];
+      }
+      Object.keys(map).forEach(function(k){
+        var qa = Number(k), bad = vr.bad.filter(function(b){ return b.a === qa; })[0];
+        rows.push({ a: qa, got: bad ? ("lo=0x" + (bad.lo >>> 0).toString(16) + " hi=0x" + (bad.hi >>> 0).toString(16))
+                                    : ("期望 0x" + (map[qa].lo.v >>> 0).toString(16)),
+                    ok: !bad, mod: modOf[qa] || "-" });
+      });
+      vr.unreadable.forEach(function(a){
+        rows.push({ a: a, got: "窗口外，读不到", ok: null, mod: modOf[a] || "-" });
+      });
+      var okN = rows.filter(function(r){ return r.ok === true; }).length;
+      var unknownN = rows.filter(function(r){ return r.ok === null; }).length;
       var h = "<table><thead><tr><th>地址</th><th>回读</th><th>判定</th><th>模块</th></tr></thead><tbody>";
       rows.slice(0, 60).forEach(function(r){
         h += "<tr><td class=\"mono\">0x" + hex16(r.a) + "</td><td class=\"mono\">" + (r.got || "无响应") +
-             "</td><td>" + (r.ok ? "PATCHED" : "其他") + "</td><td class=\"mono\">" + r.mod + "</td></tr>";
+             "</td><td>" + (r.ok === true ? "PATCHED" : r.ok === null ? "未校验" : "不符") +
+             "</td><td class=\"mono\">" + r.mod + "</td></tr>";
       });
-      say("proMsg", okN === rows.length ? "ok" : "warn",
-          "核对 " + rows.length + " 个站点：" + okN + " 条已打上。" + (okN === rows.length ? "" : "（其余为其它包已覆盖的地址）"));
+      say("proMsg", okN + unknownN === rows.length ? "ok" : "warn",
+          "核对 " + rows.length + " 个 qword：" + okN + " 条读回一致" +
+          (unknownN ? "，" + unknownN + " 条落在读回窗口外（需机内肉眼确认）" : "") +
+          (rows.length - okN - unknownN ? "，" + (rows.length - okN - unknownN) + " 条不符" : "") + "。");
       $("logBox").insertAdjacentHTML("beforeend", h);
     } catch (e){ say("proMsg", "err", e.message); log.err(e.message); }
   };
