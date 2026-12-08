@@ -386,8 +386,7 @@ function setSerialBadge(on){
   b.textContent = on ? "已连接" : "未连接";
   document.getElementById("btnSerialConnect").disabled = on;
   document.getElementById("btnSerialDisconnect").disabled = !on;
-  ["btnInstall", "btnToggleLevel", "btnStatusPro", "btnUninstall",
-   "btnDaily", "btnMenuOnly", "btnVerify", "btnOneMode"].forEach(function(id){
+  ["btnInstallPlan", "btnVerify", "btnOneMode"].forEach(function(id){
     var e = document.getElementById(id);
     if (e) e.disabled = !on;
   });
@@ -690,19 +689,27 @@ async function runLines(built, label, progBar){
 /* ------------------------------------------------------------------ UI --- */
 function $(id){ return document.getElementById(id); }
 
-function renderPolicy(){
-  var box = $("policyGrid");
+/* 第 2 步：三套原生方案（A/B/C）。全部用串口直写 DRAM，不落 SD 卡。 */
+function renderPlans(){
+  var box = $("planGrid");
   if (!box) return;
   var items = [
-    { k: "menu", t: "菜单分流（推荐）", d: "在录制文件格式菜单里直接出现 ProRes 422 / 422 HQ 选项，用机顶转盘 0.5 秒切换。" },
-    { k: "force", t: "强制 422", d: "忽略菜单选择，所有录制都用 ProRes 422。" },
-    { k: "hq", t: "强制 422 HQ", d: "忽略菜单选择，所有录制都用 ProRes 422 HQ（码率更高）。" }
+    { k:"prores", t:"A · 原生 ProRes 解锁",
+      d:"在「录制文件格式」里直接出现 ProRes 422 / 422 HQ（42 档）；MOV 质量列表底部出现 200–800M All-Intra（43 档）。只改机内菜单表，不动编码路径。",
+      packs:["S9_0B","S9_MENU"], label:"A · 原生 ProRes 解锁" },
+    { k:"nr0", t:"B · 0% 降噪 / 0% 锐化",
+      d:"28 个 NR 与锐化站点全链路归零，只动 ISP，不碰编码格式与分辨率。任意格式下都可单独用。",
+      packs:["S9_NR0"], label:"B · 0% 降噪" },
+    { k:"both", t:"C · ProRes 解锁 + 0% 降噪",
+      d:"A + B 一次装完：既有 ProRes / All-Intra 菜单，又全程 0% 降噪锐化。最常用，推荐。",
+      packs:["S9_0B","S9_NR0","S9_MENU"], label:"C · ProRes + 0% 降噪" }
   ];
   box.innerHTML = "";
   items.forEach(function(it, idx){
     var d = document.createElement("div");
-    d.className = "policy" + (idx === 0 ? " sel" : "");
+    d.className = "policy" + (idx === 2 ? " sel" : "");
     d.dataset.k = it.k;
+    d._plan = it;
     d.innerHTML = "<h3>" + it.t + "</h3><p>" + it.d + "</p>";
     d.onclick = function(){
       Array.prototype.forEach.call(box.children, function(c){ c.classList.remove("sel"); });
@@ -711,38 +718,58 @@ function renderPolicy(){
     box.appendChild(d);
   });
 }
-
-function renderMap(){
-  var box = $("mapTable");
-  if (!box) return;
-  var map = S9.pro.raw.map || [];
-  var h = "<table><thead><tr><th>分辨率</th><th>槽位</th><th>ProRes 422</th><th>422 HQ</th></tr></thead><tbody>";
-  map.forEach(function(row){
-    (row.st || []).forEach(function(s, i){
-      h += "<tr><td>" + (i === 0 ? row.l : "") + "</td><td class=\"mono\">" + s.s +
-           "</td><td class=\"mono\">0x" + s.m.toString(16) + "</td><td class=\"mono\">0x" + s.h.toString(16) + "</td></tr>";
-    });
-  });
-  box.innerHTML = h + "</tbody></table>";
+function selectedPlan(){
+  var sel = document.querySelector("#planGrid .policy.sel");
+  return sel && sel._plan ? sel._plan : null;
 }
 
+/* 第 3 步：15 档命名 = 分辨率 · 特色 · 比例 · 帧率 · 码率。
+   码率取该档所挂原厂档位的标称值（4K/C4K 50p 与 6K = 200M，4K/C4K 25p 与 FHD 100p = 150M）；
+   补丁只改分辨率与切片，不改码率。menu = 机内必须先选的原厂档位。 */
+var MODE_SPEC = {
+  "24k_og_100p":    { n:"2.4K OG 3:2 100p 150m",          out:"2400×1600 @100.00p",               menu:"MOV · FHD 100p（需 PAL）",          note:"需 PAL；关 E-防抖" },
+  "2kog_120p":      { n:"2K OG 3:2 100/120p 150m",        out:"1920×1280 @100 / 119.88p",         menu:"MOV · FHD 119.88p 或 100p",         note:"100p 需 PAL" },
+  "2kog_120p_1352": { n:"2K OG 3:2 100p 150m（1352）",    out:"1920×1280 @100p（强制 1352 行）",   menu:"MOV · FHD 100p（需 PAL）",          note:"需 PAL" },
+  "2kog_120p_2x2":  { n:"2K OG 3:2 100p 150m（2×2）",     out:"1920×1280 @100p（2×2 方像素）",     menu:"MOV · FHD 100p（需 PAL）",          note:"需 PAL；方像素修正" },
+  "2kog_60p":       { n:"2K OG 3:2 48–60p 200m",          out:"1920×1280 @48 / 50 / 60p",         menu:"MOV · 4K 50 / 59.94 / 48p",         note:"关 E-防抖" },
+  "3k_cs_120p":     { n:"3K CS 2.5:1 100/120p 150m",      out:"2880×1152 @100 / 119.88p",         menu:"MOV · FHD 119.88p 或 100p",         note:"100p 需 PAL" },
+  "3k_us_120p":     { n:"3K US 3:1 100/120p 150m",        out:"2880×960 @100 / 119.88p",          menu:"MOV · FHD 119.88p 或 100p",         note:"100p 需 PAL" },
+  "3kog_100p":      { n:"3K OG 3:2 100p 150m",            out:"2880×1920 @100.00p",               menu:"MOV · FHD 100p（需 PAL）",          note:"需 PAL；关 E-防抖" },
+  "3kog_100p_exp":  { n:"3K OG 3:2 100p 150m（别名）",    out:"同 3K OG 100p（完全等价）",         menu:"MOV · FHD 100p（需 PAL）",          note:"与上一档等价的别名" },
+  "3kog_2880":      { n:"3K OG 3:2 48–60p 200m",          out:"2880×1920 @48 / 50 / 60p",         menu:"MOV · 4K 50 / 59.94 / 48p",         note:"关 E-防抖" },
+  "3kog_2976":      { n:"3K OG 3:2 48–60p 200m（2976）",  out:"2976×1984 @48 / 50 / 60p",         menu:"MOV · 4K 50 / 59.94 / 48p",         note:"关 E-防抖" },
+  "cs4k_240":       { n:"4K CS 2.4:1 48–60p 200m",        out:"3840×1600 / 4096×1728 @48/50/60p", menu:"MOV / C4K · 4K 50 / 59.94 / 48p",   note:"关 E-防抖" },
+  "cs4k_25p":       { n:"4K CS 2.4:1 24–30p 150m",        out:"3840×1600 / 4096×1728 @24/25/30p", menu:"MOV / C4K · 4K 25 / 24 / 29.97p",   note:"" },
+  "cs4k_83":        { n:"4K XP 8:3 48–60p 200m",          out:"3840×1440 / 4096×1536 @48/50/60p", menu:"MOV / C4K · 4K 50 / 59.94 / 48p",   note:"关 E-防抖" },
+  "cs6k_25p":       { n:"6K CS 2.37:1 24–30p 200m",       out:"5952×2512 @24 / 25 / 30p",         menu:"MOV · 6K 25 / 24 / 29.97p",         note:"25p 需 PAL（NTSC 为 29.97/23.98）" }
+};
 function renderModes(){
   var sel = $("modeSel");
   if (!sel) return;
-  var titles = {
-    "24k_og_100p": "FHD 100p 全开", "2kog_120p": "2K 120p", "2kog_120p_1352": "2K 120p 1.352x",
-    "2kog_120p_2x2": "2K 120p 2x2", "2kog_60p": "2K 60p", "3k_cs_120p": "3K Cine 120p",
-    "3k_us_120p": "3K 变形 120p", "3kog_100p": "3K 100p", "3kog_100p_exp": "3K 100p 扩展",
-    "3kog_2880": "3K 2880", "3kog_2976": "3K 2976", "cs4k_240": "C4K 240p",
-    "cs4k_25p": "C4K 25p", "cs4k_83": "C4K 83p", "cs6k_25p": "6K 25p"
-  };
   sel.innerHTML = "";
   S9.custom.forEach(function(m){
+    var sp = MODE_SPEC[m.name] || { n: m.name };
     var o = document.createElement("option");
     o.value = m.name;
-    o.textContent = (titles[m.name] || m.name) + "  (" + m.addr.length + " 条)";
+    o.textContent = (sp.n || m.name) + "  (" + m.addr.length + " 条)";
     sel.appendChild(o);
   });
+  if (sel.options.length) sel.selectedIndex = 0;
+  sel.onchange = renderModeInfo;
+  renderModeInfo();
+}
+function renderModeInfo(){
+  var box = $("modeInfo"), sel = $("modeSel");
+  if (!box || !sel) return;
+  var k = sel.value, sp = MODE_SPEC[k] || {};
+  if (!k){ box.innerHTML = ""; return; }
+  box.innerHTML =
+    '<div class="alert info">' +
+    '<b>' + (sp.n || k) + '</b><br />' +
+    '目标输出：' + (sp.out || "—") + '<br />' +
+    '机内需先选原厂档位：<code>' + (sp.menu || "—") + '</code>' +
+    (sp.note ? '<br />备注：' + sp.note : '') +
+    '</div>';
 }
 
 function logBind(){
@@ -773,8 +800,7 @@ document.addEventListener("DOMContentLoaded", function(){
     return;
   }
 
-  renderPolicy();
-  renderMap();
+  renderPlans();
   renderModes();
 
   /* ---- 第 1 步：WebUSB ---- */
@@ -817,13 +843,13 @@ document.addEventListener("DOMContentLoaded", function(){
     } catch (e){ say("usbMsg", "err", e.message); log.err(e.message); }
   };
 
-  /* ---- 第 2 步：ProRes ---- */
+  /* ---- 第 2 步：原生方案 A/B/C ---- */
   $("btnSerialConnect").onclick = async function(){
     try {
       var t = await transportOpen();
       setSerialBadge(true);
       say("serialMsg", "ok", "串口已连接（" + (t.name === "webserial" ? "WebSerial" : "WebUSB CDC-ACM") +
-          "）。现在可以安装 ProRes 派发器。");
+          "）。选好下方方案后点「安装所选方案」。");
     } catch (e){ say("serialMsg", "err", e.message); log.err(e.message); }
   };
   $("btnSerialDisconnect").onclick = async function(){
@@ -833,164 +859,43 @@ document.addEventListener("DOMContentLoaded", function(){
     log.info("串口已断开");
   };
 
-  function proLevel(){
-    var sel = document.querySelector("#policyGrid .policy.sel");
-    var k = sel ? sel.dataset.k : "menu";
-    return k === "hq" ? 2 : (k === "force" ? 1 : 1);
-  }
-  function proForce(){
-    var sel = document.querySelector("#policyGrid .policy.sel");
-    var k = sel ? sel.dataset.k : "menu";
-    return k === "hq" ? 2 : (k === "force" ? 1 : 0);
-  }
+  $("btnInstallPlan").onclick = async function(){
+    var plan = selectedPlan();
+    if (!plan){ say("proMsg", "err", "请先选一个方案（A / B / C）。"); return; }
+    await runPack(plan.packs, plan.label, "proMsg",
+      plan.k === "nr0"
+        ? "已下发 0% 降噪 / 0% 锐化。这个方案不动菜单，装完即可直接拍。"
+        : "已下发 " + plan.label + "。<b>拔掉 USB 线</b>，进「录制文件格式」应直接看到 ProRes，MOV 质量列表底部应看到 200M–800M All-Intra；若没变化，再切一次 PAL/NTSC 或录制格式强制刷新。",
+      $("progBar"));
+  };
 
-  /* 从 g0 里挑出要写的子集：先 CTL，再 code+4K+hook（顺序不能变，python 侧就是这样发的） */
-  function proOps(){
-    var m = S9.pro, ctlSet = {}, i;
-    if (m.ctl) for (i = 0; i < m.addr.length; i++)
-      if (m.addr[i] >= m.ctl[0] && m.addr[i] < m.ctl[1]) ctlSet[i] = 1;
-    return { m: m, ctlSet: ctlSet };
-  }
-
-  async function installProres(){
-    var bar = $("progBar");
-    $("progWrap").classList.add("on"); bar.style.width = "0%";
+  /* ---- 第 3 步：15 档拍摄模式 ---- */
+  /* 包顺序有语义：S9_MENU 会切两个菜单指针，指针一旦指向 scratch，相机随时
+     可能重读菜单表，所以整包里“指针切换”必须是最后一个动作 —— S9_MENU 永远
+     排最后。改动这里必须同步 tools/mls9txt.py 的 PRESETS 与 tools/s9direct.py 的 PACKS。 */
+  async function runPack(names, label, msgId, okText, bar){
+    msgId = msgId || "modeMsg";
     try {
-      var m = S9.pro, lv = proLevel(), force = proForce();
-      var mask = $("chk4k").checked ? m.raw.mask : 0x00001000;
-
-      /* 写序必须与 python 侧完全一致：派发器代码 → hook → CTL 控制块 → 4K 门槛。
-         CTL 的 4 个 qword 在 g0 里本来就有占位值，这里整块覆盖成实际 level/force/mask。 */
-      var ctlWords = [0x50524F32, lv, force, mask, 0, 0, 0, 0];
-      var lines = ["echo S9WEB-BEGIN"], i, w, j, t;
-      for (i = 0; i < m.addr.length; i++){
-        if (m.addr[i] >= m.ctl[0] && m.addr[i] < m.ctl[1]){
-          w = Math.floor((m.addr[i] - m.ctl[0]) / 8) * 2;   /* 该 qword 覆盖 ctlWords[w], ctlWords[w+1] */
-          if (w === 0){                                       /* CTL 首条：把整块 32B 一次写完更稳 */
-            for (var q = 0; q < 8; q += 2){
-              t = "";
-              for (j = 1; j >= 0; j--){
-                var s = (ctlWords[q + j] >>> 0).toString(16);
-                while (s.length < 8) s = "0" + s;
-                t += s;
-              }
-              lines.push("eq " + hex9(m.ctl[0] + q * 4) + " " + t);
-            }
-          }
-          continue;                                           /* 其余 CTL qword 已被整块写覆盖 */
-        }
-        lines.push((m.kind[i] === "q" ? "eq " : "ed ") + hex9(m.addr[i]) + " " + m.val[i]);
-      }
-      if (!$("chk4k").checked){
-        /* 用户关掉 4K：把 4K 门槛写成 NOP 变体之外的原值，等效“不接管” */
-        lines.push("eq " + hex9(m.raw.q4k) + " " + m.raw.q4kO);
-      }
-      lines.push("echo S9WEB-END");
-      var writes = lines.filter(function(s){ return s.slice(0,2) === "eq" || s.slice(0,2) === "ed"; }).length;
-      await runLines({ lines: lines, writes: writes }, "ProRes 派发器", bar);
-      bar.style.width = "100%";
-      say("proMsg", "ok", "ProRes 已注入并回读确认。现在把 <b>录制文件格式</b> 切一次，ProRes 422 / 422 HQ 就会出现在列表里。");
-      $("proGrid").classList.remove("hide");
-      $("kvHook").textContent = "0x" + hex16(m.raw.hook);
-      $("kv4k").textContent = $("chk4k").checked ? "0x" + hex16(m.raw.q4k) : "未接管";
-      $("kvLevel").textContent = lv === 2 ? "ProRes 422 HQ" : "ProRes 422";
-      $("kvHits").textContent = "force=" + force + " mask=0x" + mask.toString(16);
-      setTimeout(function(){ $("progWrap").classList.remove("on"); }, 1200);
+      var built = buildLines(names);
+      say(msgId, "info", "合计 " + built.writes + " 条写入，预计 " + (built.writes / S9.cps).toFixed(0) +
+        " 秒。全程串口直连下发，不落 SD 卡。");
+      if (bar){ $("progWrap").classList.add("on"); bar.style.width = "0%"; }
+      await runLines(built, label, bar || null);
+      if (bar){ bar.style.width = "100%"; setTimeout(function(){ $("progWrap").classList.remove("on"); }, 1200); }
+      say(msgId, "ok", okText || ("已下发 " + label + "。"));
     } catch (e){
-      say("proMsg", "err", e.message); log.err(e.message);
-      $("progWrap").classList.remove("on");
+      say(msgId, "err", e.message); log.err(e.message);
+      if (bar) $("progWrap").classList.remove("on");
     }
   }
 
-  $("btnInstall").onclick = installProres;
-
-  $("btnToggleLevel").onclick = async function(){
-    try {
-      var m = S9.pro, ctlBase = m.ctl[0];
-      var cur = 0;
-      var got = await swrite("dq " + hex9(ctlBase + 4) + "\r");
-      await sleep(300);
-      var mm = rx.slice(-2000).match(/([0-9A-Fa-f]{16})/g);
-      if (mm && mm.length) cur = parseInt(mm[mm.length - 1].slice(-8), 16) === 2 ? 2 : 1;
-      var next = cur === 2 ? 1 : 2;
-      await swrite("ed " + hex9(ctlBase + 4) + " " + ("0000000" + next.toString(16)).slice(-8) + "\r");
-      await sleep(300);
-      say("proMsg", "ok", "已切到 <b>" + (next === 2 ? "ProRes 422 HQ" : "ProRes 422") + "</b>（热切换，不用重装派发器）。");
-      log.ok("CTL+0x04 -> " + next);
-    } catch (e){ say("proMsg", "err", e.message); log.err(e.message); }
-  };
-
-  $("btnStatusPro").onclick = async function(){
-    try {
-      var m = S9.pro, out = [];
-      async function dq(va, name){
-        await swrite("dq " + hex9(va) + "\r");
-        await sleep(320);
-        var mm = rx.slice(-3000).match(/([0-9A-Fa-f]{16})/g);
-        var v = mm && mm.length ? mm[mm.length - 1] : "无响应";
-        out.push(name + " = " + v);
-        return v;
-      }
-      await dq(m.raw.hook, "Hook 0x11C774A20");
-      if ($("chk4k").checked) await dq(m.raw.q4k, "4K Bank-7 0x11F0ED7F8");
-      var lv = await dq(m.ctl[0] + 4, "CTL+0x04 level");
-      await dq(m.ctl[0] + 0x10, "CTL+0x10 最近输入模式");
-      await dq(m.ctl[0] + 0x18, "CTL+0x18 系统频率");
-      say("proMsg", "info", out.join("<br />"));
-      out.forEach(function(s){ log.plain(s); });
-      $("proGrid").classList.remove("hide");
-      $("kvHook").textContent = out[0].split(" = ")[1];
-      $("kvLevel").textContent = lv;
-    } catch (e){ say("proMsg", "err", e.message); log.err(e.message); }
-  };
-
-  $("btnUninstall").onclick = async function(){
-    try {
-      var m = S9.pro;
-      var lines = ["echo S9WEB-BEGIN", "echo UNINSTALL-BEGIN"];
-      /* 1) hook 处恢复原指令（这是唯一真正“接管”过的一条，必须还原） */
-      lines.push("eq " + hex9(m.raw.hook) + " " + m.raw.hookO);
-      /* 2) CTL 整块清零：magic 归零 → 派发器看到 magic 不符会直接 passthrough，
-             比留一个 level=0 更彻底；这也是 python 侧 revert 的语义 */
-      for (var q = 0; q < 8; q += 2) lines.push("eq " + hex9(m.ctl[0] + q * 4) + " 0000000000000000");
-      /* 3) 4K 门槛：恢复原值 */
-      lines.push("eq " + hex9(m.raw.q4k) + " " + m.raw.q4kO);
-      lines.push("echo S9WEB-END");
-      await runLines({ lines: lines, writes: 6 }, "卸载 ProRes", null);
-      /* 4) 台账里如果有我们自己写的原生菜单站点，一并提示怎么还原 */
-      var keys = Object.keys(WRITTEN).length;
-      say("proMsg", "ok", "ProRes 已卸载：hook 恢复原指令、CTL 清零、4K 门槛还原。" +
-          "彻底恢复原厂请<b>真正断电</b>（补丁全在 DRAM）。" +
-          (keys ? "<br />本次会话还写过 " + keys + " 条原生菜单站点，同样断电即消失。" : ""));
-      $("proGrid").classList.remove("hide");
-      $("kvLevel").textContent = "已卸载";
-      log.ok("ProRes 卸载写入完成");
-    } catch (e){ say("proMsg", "err", e.message); log.err(e.message); }
-  };
-
-  /* ---- 第 3 步：原生菜单 / 15 档 ---- */
-  /* 包顺序有语义：S9_MENU 会切两个菜单指针，指针一旦指向 scratch，相机随时
-     可能重读菜单表，所以整包里“指针切换”必须是最后一个动作 —— S9_MENU 永远
-     排最后。改动这里必须同步 tools/mls9txt.py 的 PRESETS 与 tools/s9direct.py
-     的 PACKS。 */
-  async function runPack(names, label){
-    try {
-      var built = buildLines(names);
-      $("natMsg").innerHTML = '<div class="alert info">合计 ' + built.writes + ' 条写入，预计 ' +
-        (built.writes / S9.cps).toFixed(0) + ' 秒。全程经串口直连下发，不落 SD 卡。</div>';
-      await runLines(built, label, null);
-      say("natMsg", "ok", "已下发 " + label + "。现在 <b>拔掉 USB 线</b>，再切一次 PAL/NTSC 或切一次录制格式刷新菜单。");
-    } catch (e){ say("natMsg", "err", e.message); log.err(e.message); }
-  }
-
-  $("btnDaily").onclick = function(){
-    runPack(["S9_0B", "S9_NR0", "S9_MENU"], "日常包（ProRes + All-Intra + 0 降噪）");
-  };
-  $("btnMenuOnly").onclick = function(){ runPack(["S9_MENU"], "仅菜单表"); };
   $("btnOneMode").onclick = function(){
     var k = $("modeSel").value;
     if (!k) return;
-    runPack([k], "拍摄模式 " + k);
+    var sp = MODE_SPEC[k] || {};
+    runPack([k], "拍摄模式 " + (sp.n || k), "modeMsg",
+      "已下发 <b>" + (sp.n || k) + "</b>。机内先选 <code>" + (sp.menu || "对应原厂档位") +
+      "</code>，再切到另一个画质档、切回目标档位一次，让传感器重读主 LUT 才生效。", null);
   };
 
   $("btnVerify").onclick = async function(){
@@ -1016,10 +921,10 @@ document.addEventListener("DOMContentLoaded", function(){
         h += "<tr><td class=\"mono\">0x" + hex16(r.a) + "</td><td class=\"mono\">" + (r.got || "无响应") +
              "</td><td>" + (r.ok ? "PATCHED" : "其他") + "</td><td class=\"mono\">" + r.mod + "</td></tr>";
       });
-      say("natMsg", okN === rows.length ? "ok" : "warn",
+      say("proMsg", okN === rows.length ? "ok" : "warn",
           "核对 " + rows.length + " 个站点：" + okN + " 条已打上。" + (okN === rows.length ? "" : "（其余为其它包已覆盖的地址）"));
       $("logBox").insertAdjacentHTML("beforeend", h);
-    } catch (e){ say("natMsg", "err", e.message); log.err(e.message); }
+    } catch (e){ say("proMsg", "err", e.message); log.err(e.message); }
   };
 
   /* ---- 第 4 步：日志 ---- */
