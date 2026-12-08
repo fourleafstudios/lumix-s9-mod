@@ -626,7 +626,7 @@ var WRITTEN = {};
 
 /* -------------------------------------------------------------- 写脚本 --- */
 function buildLines(modNames){
-  var out = ["echo S9WEB-BEGIN"], writes = 0, k, m, i, wide, bad;
+  var out = ["echo S9WEB-BEGIN"], writes = 0, k, m, i, wide, bad, ln;
   /* 去重：同一个地址在一个包里只留最后一次出现的值，位置取首次出现。
      多个模块会命中同一 qword（S9_0B 的 gate 与 S9_NR0 的站点可能落在同一
      8 字节里），重复发是多一条命令、多等 151 ms，没有功能收益，却让整包的
@@ -664,13 +664,27 @@ function buildLines(modNames){
     if (k === order.length - 1 || uniq[order[k + 1]].mod !== e.mod) out.push("echo " + e.mod + "-END");
   }
   out.push("echo S9WEB-END");
-  return { lines: out, writes: writes };
+  /* 模块边界（供分段探针定位崩在哪一段）：记录每个模块第一条 eq/ed 的行号 */
+  var segs = [], seen = {};
+  for (i = 0; i < out.length; i++){
+    ln = out[i];
+    if (ln.slice(0, 5) !== "echo ") continue;
+    var nm = ln.slice(5);
+    if (/-BEGIN$/.test(nm)){
+      nm = nm.slice(0, -6);
+      if (!(nm in seen)){ seen[nm] = i; segs.push({ mod: nm, at: i }); }
+    }
+  }
+  return { lines: out, writes: writes, segs: segs };
 }
 
 async function runLines(built, label, progBar){
   var t0 = Date.now(), i, ln;
   log.info("开始下发 " + label + "：" + built.writes + " 条写入 / " + built.lines.length + " 行");
   var rxBase = rxAbs();   /* 发送前取回显基线（绝对读位置）：END 回显可能在最后一条的 sleep 期间就已到达 */
+  /* 每个模块写完立刻发一条探针并等回显：崩在哪一段一眼看出，不必等满 20 秒 */
+  var segAt = {}, segDone = {}, probeNo = 0, alive = true;
+  if (built.segs) for (i = 0; i < built.segs.length; i++) segAt[built.segs[i].at] = built.segs[i].mod;
   for (i = 0; i < built.lines.length; i++){
     ln = built.lines[i];
     await swrite(ln + "\r");
@@ -678,6 +692,25 @@ async function runLines(built, label, progBar){
     else if (ln.slice(0, 2) === "ed") await sleep(120);
     else await sleep(30);
     if (progBar && i % 5 === 0) progBar.style.width = (100 * i / built.lines.length).toFixed(1) + "%";
+    /* 行恰好是某模块的 <MOD>-END 回显时，紧接着补一条机器可读探针 */
+    if (ln.slice(0, 5) === "echo " && /-END$/.test(ln) && ln !== "echo S9WEB-END"){
+      var mk = ln.slice(5, -4);
+      if (segAt[i - 1] !== undefined || segDone[mk] === undefined){
+        probeNo++;
+        var preg = new RegExp("S9WEB-PROBE-" + probeNo);
+        var pbase = rxAbs();
+        await swrite("echo S9WEB-PROBE-" + probeNo + "\r");
+        var pok = await waitRx(preg, 3000, pbase);
+        segDone[mk] = true;
+        if (pok) log.ok("分段校验 " + mk + " 已应答（#" + probeNo + "）");
+        else { log.err("分段校验 " + mk + " 无应答 —— 崩在这一段，后续不再发"); alive = false; break; }
+      }
+    }
+  }
+  if (!alive){
+    /* 探针没回，说明 shell 已死：不再空等 20 秒，直接给出定位结论 */
+    log.err("已中止：" + probeNo + " 号分段探针之后相机无应答，写入未全部完成");
+    return { ok: false, deadAt: probeNo, writes: built.writes };
   }
   if (progBar) progBar.style.width = "100%";
   log.ok("全部 " + built.writes + " 条已发出，用时 " + ((Date.now() - t0) / 1000).toFixed(1) + "s");
