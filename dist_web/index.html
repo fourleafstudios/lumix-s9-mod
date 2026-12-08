@@ -592,6 +592,13 @@ async function serialPick(){
   port = ports.length ? ports[0] : await navigator.serial.requestPort();
   await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none", bufferSize: 4096 });
   log.ok("串口已打开 @115200 8N1");
+  /* 必须显式拉 DTR + RTS：命令行工具（tools/mlconsole.py:104）的 DCB 就是
+     fDtrControl = fRtsControl = 1。WebSerial 默认不置这两根线，相机侧可能
+     因此一直不发送任何字节 —— 这正是「写入静默、读回全无」的物理原因。 */
+  try {
+    await port.setSignals({ dataTerminalReady: true, requestToSend: true });
+    log.ok("DTR/RTS 已拉高");
+  } catch (e){ log.warn("无法设置 DTR/RTS（" + e.message + "），若相机无回传请换桌面版浏览器"); }
   serialStartReader();
   return port;
 }
@@ -1003,6 +1010,51 @@ async function verifyByReadback(dev, map, onStep){
            checked: addrs.length - unreadable.length, total: addrs.length };
 }
 
+/* ------------------------------------------------- 串口读回（dq）---
+   dq 是 shell 自己的命令，回复格式来自 tools/mlconsole.py:50
+       ([0-9A-Fa-f]{16}):\s*([0-9A-Fa-f]{16})\s+([0-9A-Fa-f]{16})
+   第 2 组是低 8 字节、第 3 组是高 8 字节。它读任何地址都行，补丁写的
+   0x11C44xxxx 这类 DRAM 地址照样能读 —— 这是唯一能覆盖补丁站点的判据，
+   而且与写入同一条链路：真没写进去，dq 必然读回旧值。 */
+var DUMP_RE_SRC = "([0-9A-Fa-f]{16}):\\s*([0-9A-Fa-f]{16})\\s+([0-9A-Fa-f]{16})";
+
+async function dqQword(addr, waitMs){
+  if (!port || !port.writable) throw new Error("串口未打开");
+  var base = rxAbs();
+  await swrite("dq " + addr.toString(16) + "\r");
+  var m = await waitRx(new RegExp(DUMP_RE_SRC), waitMs || 1500, base);
+  if (!m) return null;
+  var g = String(m[2]);
+  return { lo: hex32(g, 8), hi: hex32(g, 0), raw: String(m[1]) };
+}
+
+async function verifyBySerial(map, onStep){
+  var addrs = [], qa, i;
+  for (qa in map) if (Object.prototype.hasOwnProperty.call(map, qa)) addrs.push(Number(qa));
+  addrs.sort(function(x, y){ return x - y; });
+  var bad = [], unreadable = [], checked = 0, fails = 0;
+  for (i = 0; i < addrs.length; i++){
+    if (onStep && i % 10 === 0) onStep(i, addrs.length);
+    var a = addrs[i], got = null;
+    try { got = await dqQword(a, 1500); } catch (e){ got = null; }
+    if (!got){
+      fails++;
+      /* 连续三次没回话就判通道死，不把剩下的全等一遍（每个要 1.5 秒） */
+      if (fails >= 3)
+        return { ok: false, dead: true, bad: bad, unreadable: addrs.slice(i),
+                 checked: checked, total: addrs.length };
+      unreadable.push(a); continue;
+    }
+    fails = 0; checked++;
+    var rec = map[a];
+    var okLo = rec.lo.m ? ((got.lo & rec.lo.m) >>> 0) === ((rec.lo.v & rec.lo.m) >>> 0) : true;
+    var okHi = rec.hi.m ? ((got.hi & rec.hi.m) >>> 0) === ((rec.hi.v & rec.hi.m) >>> 0) : true;
+    if (!okLo || !okHi) bad.push({ a: a, lo: got.lo, hi: got.hi, rec: rec });
+  }
+  return { ok: bad.length === 0 && checked > 0, bad: bad, unreadable: unreadable,
+           checked: checked, total: addrs.length };
+}
+
 
 async function usbProbe(){
   var dev = await usbOpen();
@@ -1098,29 +1150,71 @@ function buildLines(modNames){
 async function runLines(built, label, progBar){
   var t0 = Date.now(), i, ln;
   log.info("开始下发 " + label + "：" + built.writes + " 条写入 / " + built.lines.length + " 行");
+  /* 先确认串口有回传再动手：shell 一旦不回话，316 条会在 48 秒里安安静静
+     写进虚空，事后只能靠猜。读一次 dq，两次都不回就提前告警。 */
+  if (port && port.writable){
+    var firstVa = 0, hasVa = false, kk, sl0;
+    for (kk = 0; kk < built.lines.length; kk++){
+      sl0 = slotOf(built.lines[kk]);
+      if (sl0){ firstVa = sl0.va - (sl0.va % 8); hasVa = true; break; }
+    }
+    if (hasVa){
+      var lp = await dqQword(firstVa, 1500);
+      if (!lp){ await sleep(400); lp = await dqQword(firstVa, 1500); }
+      if (!lp) log.warn("串口读不回来（dq 无回传）—— 相机终端可能没就绪，本次下发无法校验");
+      else log.ok("串口回传正常（dq 0x" + firstVa.toString(16) + " 有应答）");
+    }
+  }
   var rxBase = rxAbs();   /* 发送前取回显基线（绝对读位置）：END 回显可能在最后一条的 sleep 期间就已到达 */
-  /* 每个模块写完立刻发一条探针并等回显：崩在哪一段一眼看出，不必等满 20 秒 */
+  /* 分段活性探针，用 dq 而不是 echo。
+     真机 shell 从不回显命令，所以 `echo XXX` 永远等不到 —— 用它做探针会在
+     第一个模块结束时就把整包判死（线上 20:37 的「S9_0B 无应答」就是这个）。
+     dq 是 shell 自己的命令，有真实输出：每个模块写完读回它的第一个地址，
+     读得到说明这一段落盘了、串口还活着；读不到才是真断了，此时收手不冤。 */
+  var segFirst = {};          /* 模块名 → 该模块第一个写入地址 */
   var segAt = {}, segDone = {}, probeNo = 0, alive = true;
   if (built.segs) for (i = 0; i < built.segs.length; i++) segAt[built.segs[i].at] = built.segs[i].mod;
   for (i = 0; i < built.lines.length; i++){
     ln = built.lines[i];
+    var slLn = slotOf(ln);
+    if (slLn){
+      var mkPre = segAt[i - 1] !== undefined ? segAt[i - 1] : null;
+      if (mkPre && segFirst[mkPre] === undefined) segFirst[mkPre] = slLn.va - (slLn.va % 8);
+    }
     await swrite(ln + "\r");
     if (ln.slice(0, 2) === "eq") await sleep(151);
     else if (ln.slice(0, 2) === "ed") await sleep(120);
     else await sleep(30);
     if (progBar && i % 5 === 0) progBar.style.width = (100 * i / built.lines.length).toFixed(1) + "%";
-    /* 行恰好是某模块的 <MOD>-END 回显时，紧接着补一条机器可读探针 */
+    /* 模块收尾行：读回该模块首地址，确认这一段真的写进去了 */
     if (ln.slice(0, 5) === "echo " && /-END$/.test(ln) && ln !== "echo S9WEB-END"){
       var mk = ln.slice(5, -4);
-      if (segAt[i - 1] !== undefined || segDone[mk] === undefined){
-        probeNo++;
-        var preg = new RegExp("S9WEB-PROBE-" + probeNo);
-        var pbase = rxAbs();
-        await swrite("echo S9WEB-PROBE-" + probeNo + "\r");
-        var pok = await waitRx(preg, 3000, pbase);
+      if (segDone[mk] === undefined){
         segDone[mk] = true;
-        if (pok) log.ok("分段校验 " + mk + " 已应答（#" + probeNo + "）");
-        else { log.err("分段校验 " + mk + " 无应答 —— 崩在这一段，后续不再发"); alive = false; break; }
+        probeNo++;
+        var sv = segFirst[mk];
+        if (sv !== undefined && port && port.writable){
+          var sg = await dqQword(sv, 1500);
+          if (!sg){ await sleep(300); sg = await dqQword(sv, 1500); }
+          if (!sg){
+            log.err("分段校验 " + mk + "：dq 0x" + sv.toString(16) + " 无回传 —— 串口已断，后续不再发");
+            alive = false; break;
+          }
+          var sExp = null, sk;
+          for (sk = 0; sk < built.lines.length; sk++){
+            var s2 = slotOf(built.lines[sk]);
+            if (s2 && (s2.va - (s2.va % 8)) === sv){ sExp = s2; break; }
+          }
+          var okSeg = true;
+          if (sExp){
+            var loM = sExp.maskLo ? (((sg.lo & sExp.maskLo) >>> 0) === ((sExp.wantLo & sExp.maskLo) >>> 0)) : true;
+            var hiM = sExp.maskHi ? (((sg.hi & sExp.maskHi) >>> 0) === ((sExp.wantHi & sExp.maskHi) >>> 0)) : true;
+            okSeg = loM && hiM;
+          }
+          if (okSeg) log.ok("分段校验 " + mk + " 通过（#" + probeNo + "，dq 0x" + sv.toString(16) + " 已对上）");
+          else log.warn("分段校验 " + mk + "：dq 0x" + sv.toString(16) + " 读回 0x" +
+                        (sg.lo >>> 0).toString(16) + "/0x" + (sg.hi >>> 0).toString(16) + "，与期望不符");
+        }
       }
     }
   }
@@ -1131,9 +1225,8 @@ async function runLines(built, label, progBar){
   }
   if (progBar) progBar.style.width = "100%";
   log.ok("全部 " + built.writes + " 条已发出，用时 " + ((Date.now() - t0) / 1000).toFixed(1) + "s");
-  /* shell 的 echo 回显在真机上从不回传，光等 S9WEB-END 永远等不到。
-     真正的判据是「值有没有写进去」：用 USB 厂商接口把内存读回来比对。
-     这一步与串口无关，所以串口那边不回话也不影响结论。 */
+  /* 判据是「值有没有写进去」：改写成串口 dq 读回，与写入同一条链路。
+     （USB 配置块读回只在服务模式的厂商接口存在时可用，第 2 步用不上。） */
   var vr = await readbackCheck(built);
   built.verify = vr;
   return built;
@@ -1151,9 +1244,25 @@ async function readbackCheck(built){
   var map = foldExpects(slots);
   var keyN = Object.keys(map).length;
   if (!keyN) return { skipped: true, reason: "包里没有 eq/ed 写入" };
+  /* 串口优先。第 2 步下发时相机必然在 CDC 串口模式（04DA:FFFE），
+     那时 USB 厂商接口（04DA:2370）已经不存在，USB 读回根本用不了。 */
+  if (port && port.writable){
+    var rs = await verifyBySerial(map, function(i, n){
+      if (i % 20 === 0) log.info("串口读回 " + i + "/" + n);
+    });
+    if (rs.dead){
+      log.err("串口读回无应答（dq 没有回传），写入是否生效无法确认");
+      return { error: "串口读回无应答（dq 无回传）" };
+    }
+    if (rs.ok && rs.checked) log.ok("串口读回通过：" + rs.checked + " 个 qword 与期望一致");
+    else if (rs.bad.length) log.err("串口读回不符 " + rs.bad.length + " 处，第一处 @0x" + hex9(rs.bad[0].a) +
+      "：读回 lo=0x" + (rs.bad[0].lo >>> 0).toString(16) + " / hi=0x" + (rs.bad[0].hi >>> 0).toString(16));
+    else log.warn("串口读回：" + rs.unreadable.length + " 个 qword 没有回传");
+    return rs;
+  }
   if (!usbDev || !usbDev.opened){
-    log.info("USB 通道未连接，跳过读回校验（点第 1 步「连接并只读校验」后重跑本步即可校验）");
-    return { skipped: true, reason: "USB 未连接" };
+    log.info("串口与 USB 都没有打开，跳过读回校验");
+    return { skipped: true, reason: "串口与 USB 都未连接" };
   }
   try {
     var r = await verifyByReadback(usbDev, map, function(i, n){
@@ -1315,12 +1424,12 @@ document.addEventListener("DOMContentLoaded", function(){
          这种情况不该报「找不到兼容设备」，而该明确告诉用户直接去第 2 步。 */
       if (e && e.cdcDevice){
         var cd = e.cdcDevice;
-        say("usbMsg", "warn",
-          "已识别到相机，但它现在处于 <b>CDC 串口模式</b>（04DA:FFFE），没有 FF/A0/B0 厂商接口，" +
-          "所以读不到型号和 9340 寄存器。<br />" +
-          "<b>这不用修，也不用退服务模式</b>——第 1 步的目的是开串口，而串口已经开着了。" +
-          "直接去第 2 步点「连接串口」，选那个 COM 口（04DA:FFFE）继续。");
-        log.warn("相机处于 CDC 串口模式（04DA:FFFE）：跳过只读校验，可直接进第 2 步");
+        say("usbMsg", "ok",
+          "已识别到相机，它现在处于 <b>CDC 串口模式</b>（04DA:FFFE）。" +
+          "<b>第 1 步已经完成了</b>——串口就是这一步要开的东西，不用退回去，也不用重进服务模式。<br />" +
+          "直接点第 2 步的「连接相机串口」。");
+        log.ok("第 1 步完成：相机已在 CDC 串口模式（04DA:FFFE）");
+        if ($("btnSerialConnect")) $("btnSerialConnect").classList.add("primary");
         return;
       }
       var msg = (e && e.message) || String(e);
@@ -1427,21 +1536,20 @@ document.addEventListener("DOMContentLoaded", function(){
         for (j = 0; j < m.addr.length; j++) expect[m.addr[j]] = { val: m.val[j], mod: names[i] };
       }
       var keys = Object.keys(expect).map(Number).sort(function(a, b){ return a - b; });
-      /* 逐条 dq 靠串口回显读值：真机上 shell 不回话，这条路走不通。
-         改成把整包折成期望表，再用 USB 读回；读不到的地址明确列出来。 */
-      var slots = [];
-      for (i = 0; i < keys.length; i++)
-        slots.push({ va: keys[i], wantLo: 0, wantHi: 0, maskLo: 0, maskHi: 0 });
       var built = buildLines(names);
       var map = foldExpects(built.lines.map(slotOf).filter(Boolean));
       var rows = [];
-      if (!usbDev || !usbDev.opened){
-        say("proMsg", "warn", "读回校验需要 USB 厂商通道：先点第 1 步的「连接并只读校验」，再回来点这里。");
+      if (!(port && port.writable)){
+        say("proMsg", "warn", "要先连接串口（第 2 步「连接相机串口」）才能读回核对。");
         return;
       }
-      var vr = await verifyByReadback(usbDev, map, function(i, n){
-        if (i % 20 === 0) log.info("核对 " + (i + 1) + "/" + n);
+      var vr = await verifyBySerial(map, function(i, n){
+        if (i % 20 === 0) log.info("核对 " + i + "/" + n);
       });
+      if (vr.dead){
+        say("proMsg", "err", "<code>dq</code> 没有任何回传，一个值都没读到。请先用串口终端手打 <code>dq 0</code> 确认终端就绪。");
+        return;
+      }
       var modOf = {};
       for (i = 0; i < names.length; i++){
         m = S9.all[names[i]];
@@ -1454,7 +1562,7 @@ document.addEventListener("DOMContentLoaded", function(){
                     ok: !bad, mod: modOf[qa] || "-" });
       });
       vr.unreadable.forEach(function(a){
-        rows.push({ a: a, got: "窗口外，读不到", ok: null, mod: modOf[a] || "-" });
+        rows.push({ a: a, got: "未读回", ok: null, mod: modOf[a] || "-" });
       });
       var okN = rows.filter(function(r){ return r.ok === true; }).length;
       var unknownN = rows.filter(function(r){ return r.ok === null; }).length;
