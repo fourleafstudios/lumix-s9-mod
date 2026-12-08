@@ -122,12 +122,13 @@ pre.raw{background:#080b11;border:1px solid var(--line);border-radius:9px;paddin
   <p class="hint">相机已是串口模式（<code>04DA:FFFE</code> / <code>COMx</code> / <code>/dev/ttyACM*</code>）可跳过本步，直接到第 2 步。本步只写 RAM 字 <code>9340=1</code>，关机即复原。</p>
   <div class="prep-grid">
     <div class="prep-item"><div class="prep-num">1</div><div class="prep-title">拔线并关机</div>
-      <p class="prep-desc">拔掉 USB-C 线，电源拨到 OFF。</p></div>
+      <p class="prep-desc">拔掉 USB-C 线，电源拨到 OFF，<strong>拔出电池</strong>。</p></div>
     <div class="prep-item"><div class="prep-num">2</div><div class="prep-title">组合键进服务模式</div>
-      <p class="prep-desc">按住背面 <code>回放 + AF-ON + 方向下</code> → 拨开机 → 松手。</p></div>
-    <div class="prep-item"><div class="prep-num">3</div><div class="prep-title">插 USB 3.0 数据线</div>
-      <p class="prep-desc">必须是数据线；安卓需开 OTG。USB 2.0 链路会被固件拒绝（端点包长不符）。</p></div>
+      <p class="prep-desc">插 USB 3.0 数据线，安装电池，按住背面 <code>回放 + AF-ON + 方向下</code> → 拨开机 → 松手。</p></div>
+    <div class="prep-item"><div class="prep-num">3</div><div class="prep-title">服务模式进入提示</div>
+      <p class="prep-desc"><strong>由连接的设备提供 USB 供电。充电时请关闭设备。</strong></p></div>
   </div>
+  <div class="alert warn">USB 线必须是<strong>数据线</strong>（不能是纯充电线）；安卓手机需开 OTG。USB 2.0 链路会被固件拒绝（端点包长不符）。</div>
   <div class="btn-row">
     <button id="btnUsbProbe" class="blue">连接并只读校验</button>
     <button id="btnUsbEnable" class="primary" disabled>写入 RAM 9340=1 开启串口</button>
