@@ -1,5 +1,13 @@
 # lumix-s9-mod — Panasonic LUMIX DC-S9 (FW 0210) 全画幅解锁与实测归档套件
 
+> ### 🌐 网页激活器（免安装 · 免 Python · 打开即用）
+>
+> **https://wlxz-v.github.io/lumix-s9-mod/**
+>
+> Chrome / Edge / 安卓 Chrome 直接打开，四步走完：WebUSB 开串口 → WebSerial 注入 ProRes → 原生菜单 + 15 档 → 实时日志。
+> 本地离线用 `启动网页激活器.bat`（Windows）/ `.command`（macOS）/ `-linux.sh`（Linux）/ `.sh`（Termux）。
+> 纯前端，无后端、无上传、无 CDN 依赖；全部补丁字来自 `tools/mlprores.py` 与 `tools/mls9txt.py`，构建期逐字节比对。
+
 > **适用机型**：Panasonic LUMIX DC-S9（机型码 `MC8259`，固件严格锁定 **`0210` / V2.10**，IMX410 传感器 / Socionext Venus Engine AArch64）  
 > ### ⚠️ 试验版（探索性）内容警示
 >

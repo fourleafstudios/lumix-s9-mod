@@ -1,0 +1,43 @@
+name: Deploy web activator to GitHub Pages
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'dist_web/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Stage dist_web as site root
+        run: |
+          mkdir -p _site
+          cp -r dist_web/. _site/
+          # 构建用的分片源文件不对外发（页面已把 CSS/JS 内联进 index.html）
+          rm -f _site/_app.js _site/_body.html _site/_style.css
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
