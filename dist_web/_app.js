@@ -874,6 +874,7 @@ async function usbSetSelector(value){
 /* ---------------------------------------------------------- 写入台账 --- */
 /* 记录本次会话实际写过的地址与原值，卸载时只还原我们动过的 */
 var WRITTEN = {};
+var MULTI_PENDING = null;   /* 多档合并的二次确认令牌 */
 
 /* -------------------------------------------------------------- 写脚本 --- */
 function buildLines(modNames){
@@ -1242,7 +1243,8 @@ function renderMultiList(){
     h += "</div></div>";
   });
   box.innerHTML = h;
-  box.onchange = function(){ updateMulti(); };
+  box.onchange = function(){ MULTI_PENDING = null; updateMulti(); };
+  updateMulti();
 }
 function updateMulti(){
   var names = multiSelected(), an = analyzeMulti(names);
@@ -1443,7 +1445,6 @@ document.addEventListener("DOMContentLoaded", function(){
 
 
   /* ---- 多档一并导入（一个帧率一档） ---- */
-  var multiPending = null;
   function multiLabel(names){
     return names.length + " 档合并（" + names.map(function(k){ return (MODE_SPEC[k] || {}).n || k; }).join(" + ") + "）";
   }
@@ -1453,7 +1454,7 @@ document.addEventListener("DOMContentLoaded", function(){
   };
   $("btnMultiNone").onclick = function(){
     Array.prototype.forEach.call($("multiList").querySelectorAll("input[type=checkbox]"), function(i){ i.checked = false; });
-    multiPending = null;
+    MULTI_PENDING = null;
     updateMulti();
   };
   $("btnMultiExport").onclick = function(){
@@ -1479,12 +1480,12 @@ document.addEventListener("DOMContentLoaded", function(){
     var r = updateMulti();
     if (!r.names.length) return;
     var risky = r.an.conflicts.length || r.an.slotClash.length;
-    if (risky && multiPending !== r.names.join(",")){
-      multiPending = r.names.join(",");
+    if (risky && MULTI_PENDING !== r.names.join(",")){
+      MULTI_PENDING = r.names.join(",");
       say("multiMsg", "warn", "存在同址冲突或同槽占用（见上方分析）。<b>再点一次「合并安装所选」</b> 将按勾选顺序覆盖下发。");
       return;
     }
-    multiPending = null;
+    MULTI_PENDING = null;
     runPack(r.names, multiLabel(r.names), "multiMsg",
       "多档已下发：每个用到的原厂档位各切进去一次，让传感器重读主 LUT。", null);
   };
