@@ -388,7 +388,9 @@
         "clahe_sift_sx_sy": 0.9959,
         "visual_lens_cap": "true circle (正圆)",
         "frame_uniqueness_100f": "99/99 unique (0 dupes, MAD=1.63)"
-      }
+      },
+      "withdrawn": true,
+      "withdrawn_reason": "存在恶性 bug（录像/取景异常），2026-12-08 按用户要求下架"
     },
     {
       "stage_id": "S12_3kog_100p",

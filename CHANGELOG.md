@@ -1,4 +1,90 @@
+## 2026-12-08 · 下架 2.4K Open Gate（存在恶性 bug）
+
+**下架**：`24k_og_100p`（S11 / 2.4K Open Gate 2400×1600 @ 100.00p）从稳定路径整体移除。
+该档在真机上表现异常（录像/取景不稳定），不符合「稳定优先」标准，故不再作为可下发档位。
+
+**影响面（全部已同步）**
+- `tools/mlmode_s9.py`：`MODES` 由 15 档降为 14 档，删除 `24k_og_100p` 条目，原位留注释说明下架原因。
+- `dist_web/_app.js`：`MODE_SPEC` 同步删除，第 3 步下拉只剩 14 档。
+- `dist_web/payload.js`：重新生成，`mods=14`，`total 1618 ops / json 46193 B / b64 8384 B`，17 个模块与 `mls9txt` 逐字节一致。
+- `dist_web/index.html`：文案 15 档 → 14 档（标题/副标题/小节标题/说明/两处注释），重新内联并同步进 `dist_s9_web.zip`。
+- `data/verified_modes_manifest.json`、`data/patch_inventory.json`：S11 条目保留（历史实测数据有效）并加 `withdrawn: true` 标注。
+- `README.md`：档位表中标注「已下架（恶性 bug）」，历史验证数据原样保留。
+
+**未受影响**：2.4K 的离线 422 试验分支 `x422_24k_og_100p` 仍在 `experimental_422_untested/`，与稳定路径隔离。
+
+---
+
+## [v1.7.0] - 2026-12-08
+
+### 新增 — G5 闭环测试工具链（载荷态可逆性验证）
+
+- `tools/mls9keep.py` 新增 6 个子命令：`p1` / `p2` / `g5` / `stage` / `sectors` / `backup`。
+- `p1`：探针链（5 条幂等 `eq` 行写原厂现值），验证 `install-2..6 → eMMC → 解压 → RAM → glue → stub → read_file` 全通路，零副作用。
+- `p2`：真链（boot 段重放 `S9KEEP.DAT` 604 条记录 + 业务 stub），卡上需 `S9KEEP.DAT` + `S9PROBE.TXT`。
+- `g5`：打印 6 条可逆性判定（官方 `.UPD` 是否被接受 / 刷完能否进 UI / `0x2CC0000` 头两个 u32 / `0x308DC00` 的 bl 目标 / 拔卡后补丁是否失效）。
+- `sectors`：7 个回滚扇区清单与 stock / 载荷态期望值。
+- `backup`：生成 `dist_g5/rollback/sector_plan.txt`（`emmc_read/write` 的 ARM64 桩计划）。
+- 新增 `docs/15_G5闭环测试_装载荷拔卡刷官方UPD.md`（221 行）：三阶段产物、安装步骤、六条判定表、三层回滚、7 条风险提示、最短路径。
+
+### 修复
+
+- `_chain_tables()` 的 FNV 链语义：`install-(i+1)` 写的是第 `i-1` 个表槽，因此 BEFORE = slot `0..i-2` 已写、AFTER = slot `0..i-1` 已写。原来的 `j < i` / `j <= i` 差一位，会让 `install-3` 起全部失配（真机表现为写前中止，不变砖但白跑）。
+- `install-1` 的 `TAB_B` 改为全零（原写入 `fnv(chunk0)`）。vendor 语义：`install-1` 只写 `0x3ABB200`（不在表槽范围），是桥接步，不参与校验。
+- `build_installers_chain()` 里 `PAYLOAD_DIR` 未加 `E.` 前缀导致 `NameError`。
+- `INSTALL6_CAP_BYTES` 的注释把 `0x3ABB400 - 0x800 - 0xDFAB9E - 98` 误算成 `0x2CBCBC2`（实为 `0x2CC0000`）。
+
+### 验证
+
+- `python -X utf8 tools/mls9keep.py selftest` → **7 段全 PASS**（新增第 7 段 `_selftest_chain_tables()`：probe 与 snapshot 两条链的 BEFORE/AFTER/IMG 三项逐条比对）。
+- `python -X utf8 tools/mls9keep.py verify` → 604 records, 0 mismatch, 4848 bytes。
+- `python -X utf8 tools/mls9keep.py p1/p2` → `dist_g5/` 14 个文件，install-6 各 14661376B。
+
+### 文档
+
+- 新增 `docs/15_G5闭环测试_装载荷拔卡刷官方UPD.md`：三阶段产物、探针原理、安装步骤、六条判定表、三层回滚、七条风险提示、最短路径。
+- `docs/14` 第 6.1 节改写：`mls9txt.py push/run` 已归档，改指 `s9direct.py` + `mls9keep.py verify`；新增 6.1b 指向 docs/15 的 G5 门。
+- `docs/07` 第六节补「装了 eMMC 载荷之后的五层恢复」（拔卡 / 空快照 / 官方 .UPD / 串口回写 / 拆机）。
+- `tools/README.md` 的 `mls9keep.py` 行补全 G5 六个子命令。
+
+---
+
+## [v1.6.0] - 2026-12-08
+
+### 新增：长效保持（待机自刷新 + boot 阶段快照回放）
+
+* 新增 `tools/mls9keep.py`：把已验通的补丁集固化成 `A:\S9KEEP.DAT` 快照，
+  并生成 boot 阶段"读卡 → 校验 → 写 DRAM → 刷 I-cache"的 ARM64 载荷（418B）。
+  承载在 `tools/mls9emmcd.py` 已验通的 7 步 eMMC 链上，**不新增任何 eMMC 业务写入面**。
+* 新增 `docs/14_长效保持_待机自刷新与boot回放.md`：机制证据（DDR retention 三模式 +
+  S5II 活体 A/B 零差异）、三层结构、快照格式、三种装法、六道验证门、变砖边界。
+* 核心结论：相机正常电源开关 = suspend-to-RAM（DRAM self-refresh），RAM 补丁天然活到
+  下次开机；缺的只是冷启动后自动回放这一环 —— 由 boot glue 补齐。
+
+### 修复（`mls9keep.py` 编码器，均已落盘并加永久回归门）
+
+* `movz` / `movk` 基址错（sf=0 时 imm16 错位、movk 无条件 +0x80000000）。
+* `mul_reg` 实为 MADD（缺 Ra→Ra=x0，累加污染）→ 新增 `mul32`（0x1B007C00）。
+* `add_reg` 只有 32 位 → 新增 `add64`（0x8B000000）。
+* FNV 素数寄存器未初始化（mul 恒 0）、magic 常量缺高 16 位、EEPROM 护栏判据写反。
+* boot 段未保存 `x29/x30` → `bl read_file` 覆盖 LR 导致段内无限自循环。
+* boot 段污染 callee-saved `x19`（glue 的 record 指针）/ `x20`（`'S9RP'` 常量）。
+* imgs 布局冲突：boot 段与 stub 重叠 → `K_BOOT` 移到 900（RAM 0x11E5AA653）。
+* chain glue 落点必须复用 vendor glue 槽（RAM 0x11E5AA900，install-7 的 bl 目标）。
+* install-6 EXT 链 FF 长度 99 → 98。
+
+### 验证
+
+* `mls9keep.py selftest` **6 段全 PASS**（含新增第 6 段：glue→boot→stub 端到端，
+  断言 record 四字 + 两条补丁落盘 + 最终 pc=0x11CA58C10）。
+* `mls9keep.py verify`：604 records, 0 mismatch, 4848 bytes。
+* `mls9keep.py build`：dist_keep/ 5 文件 + emmc/ 5 文件。
+
 # Changelog
+
+## [v1.5.0] - 2026-12-08
+### Added
+- tools/mls9emmcd.py：eMMC 持久化载荷生成器（探索性，未上真机）——stub 552B / glue 124B 自研，imgs 2048B 布局（stub@k305→0x11E5AA400、glue@k1585→0x11E5AA900），install-2..5 镜像+FNV 链重算，selftest 4 段含 unicorn 端到端仿真全 PASS；dist_emmc/ 产物；docs/10_eMMC持久化载荷与风险门.md。
 
 ## [v1.5.0] - 2026-12-08
 

@@ -588,12 +588,8 @@ MODES = {
         "menu":  "MOV · FHD 100.00p (0x00FB) 10-bit HEVC 4:2:0 150M (2x2 donor, aspect-correct)",
         "build": lambda lv: _build_fhd_hfr_og(DRV_3K_OG_11B, 1920, 1280, TIMING_ROW_3K100_VA, SCR_TIM_3K100_VA, TIMING_3K100_SYNTH_U32, lv),
     },
-    "24k_og_100p": {
-        "title": "2.4K Open Gate 2400x1600 @ 100.00p (FF 2x2 11-bit drv=0x09, 384 MP/s single-core sweet spot!)",
-        "menu":  "MOV · FHD 100.00p (0x00FB) 10-bit HEVC 4:2:0 150M (PAL; 3:2 Open Gate 2x2 binning)",
-        "build": lambda lv: _build_fhd_hfr_og(DRV_3K_OG_11B, 2400, 1600, TIMING_ROW_3K100_VA, SCR_TIM_3K100_VA, TIMING_3K100_SYNTH_U32, lv, crop_wh=(5952, 3968), lv_asp=(3, 2), route_xpan=False),
-    },
-    "3kog_100p": {
+    # ── 已下架：2.4K OG（存在恶性 bug：录像/取景异常，2026-12-08 按用户要求移除）──
+   "3kog_100p": {
         "title": "3K Open Gate 2880x1920 @ 100.00p (FF 2x2 11-bit drv=0x09, 553 MP/s, hmax=448/vmax=2142/ws60 VERIFIED!)",
         "menu":  "MOV · FHD 100.00p (0x00FB) 10-bit HEVC 4:2:0 150M (PAL; 3:2 Open Gate 2x2 binning)",
         "build": lambda lv: _build_fhd_hfr_og(DRV_3K_OG_11B, 2880, 1920, TIMING_ROW_3K100_VA, SCR_TIM_3K100_VA, TIMING_3K100_SYNTH_U32, lv, crop_wh=(5952, 3968), lv_asp=(3, 2), route_xpan=False),

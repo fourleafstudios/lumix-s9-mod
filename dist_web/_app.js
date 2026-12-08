@@ -756,11 +756,10 @@ function selectedPlan(){
   return sel && sel._plan ? sel._plan : null;
 }
 
-/* 第 3 步：15 档命名 = 分辨率 · 特色 · 比例 · 帧率 · 码率。
+/* 第 3 步：14 档命名 = 分辨率 · 特色 · 比例 · 帧率 · 码率。
    码率取该档所挂原厂档位的标称值（4K/C4K 50p 与 6K = 200M，4K/C4K 25p 与 FHD 100p = 150M）；
    补丁只改分辨率与切片，不改码率。menu = 机内必须先选的原厂档位。 */
 var MODE_SPEC = {
-  "24k_og_100p":    { n:"2.4K OG 3:2 100p 150m",          out:"2400×1600 @100.00p",               menu:"MOV · FHD 100p（需 PAL）",          note:"需 PAL；关 E-防抖" },
   "2kog_120p":      { n:"2K OG 3:2 100/120p 150m",        out:"1920×1280 @100 / 119.88p",         menu:"MOV · FHD 119.88p 或 100p",         note:"100p 需 PAL" },
   "2kog_120p_1352": { n:"2K OG 3:2 100p 150m（1352）",    out:"1920×1280 @100p（强制 1352 行）",   menu:"MOV · FHD 100p（需 PAL）",          note:"需 PAL" },
   "2kog_120p_2x2":  { n:"2K OG 3:2 100p 150m（2×2）",     out:"1920×1280 @100p（2×2 方像素）",     menu:"MOV · FHD 100p（需 PAL）",          note:"需 PAL；方像素修正" },
@@ -902,7 +901,7 @@ document.addEventListener("DOMContentLoaded", function(){
       $("progBar"));
   };
 
-  /* ---- 第 3 步：15 档拍摄模式 ---- */
+  /* ---- 第 3 步：14 档拍摄模式（2.4K OG 因恶性 bug 已下架）---- */
   /* 包顺序有语义：S9_MENU 会切两个菜单指针，指针一旦指向 scratch，相机随时
      可能重读菜单表，所以整包里“指针切换”必须是最后一个动作 —— S9_MENU 永远
      排最后。改动这里必须同步 tools/mls9txt.py 的 PRESETS 与 tools/s9direct.py 的 PACKS。 */

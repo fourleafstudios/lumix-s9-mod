@@ -232,6 +232,58 @@ def cmd_list(args) -> int:
         _chroma = ("只能 10-bit HEVC 4:2:0" if sid.startswith(("S2_", "S3_", "S4_", "S5_", "S6_", "S7_", "S8_", "S9_", "S10_", "S11_", "S12_", "S13_"))
                    else ("仅 4:2:2（ProRes 422/HQ、All-Intra）" if sid.startswith("S0b") else "与采样无关（仅改 ISP）"))
         print(f"      采样: {_chroma}")
+
+    # ---- 探索版 4:2:2（未实测，不在 VERIFIED_STAGES 内，不能被当成已验证档位） ----
+    try:
+        import mlmode_s9_422_exp as x422
+        print("\n=== [探索版 · 未实测] H.264 4:2:2 编码路径 (%d 档) ==="
+              % len(x422.EXPERIMENTAL_MODES))
+        print("    定位: 只改 H.264 4:2:2 DESC 几何，HEVC DESC/TILE 全段剥离；验收看 pix_fmt=yuv422p10le")
+        print("    计划: docs/09「Round 1B · PAL 制式 — 4:2:2 编码路径试验」（10 步，1B.1 冒烟门）")
+        print("    离线门: python -X utf8 tools/audit_422.py（当前 AUDIT PASS 10 档 / 1 警告）")
+        print("    覆盖: U1 整槽全量改 DESC（51 条兄弟，命中率 100%）；U2 缓冲门限 w*h*2.5 <= subA 池上界")
+        for mid in sorted(x422.EXPERIMENTAL_MODES):
+            print(f"\n  [{mid}]")
+            print(f"      说明: {x422.EXPERIMENTAL_MODES[mid]['title']}")
+            print(f"      菜单: {x422.EXPERIMENTAL_MODES[mid]['menu']}")
+            print(f"      安装: python -X utf8 tools/mlmode_s9_422_exp.py install {mid} --no-lv --port COM3")
+            try:
+                _ops = x422.EXPERIMENTAL_MODES[mid]["build"](False)
+                _addrs = sorted({d for kd, va, _v, _e in _ops if isinstance(va, int)
+                                 and kd == "u32"
+                                 for d in x422.STOCK_422_DESC
+                                 if d + 0x04 <= va < d + 0x60})
+                _runs = sorted({x422._run_of(d) for d in _addrs})
+                _cap = min(x422._buf_capacity(d) for d in _addrs) if _addrs else 0
+                _frame = 0
+                for d in _addrs:
+                    _w = next((op[2] for op in _ops if op[1] == d + 0x04), 0)
+                    _h = next((op[2] for op in _ops if op[1] == d + 0x08), 0)
+                    _frame = max(_frame, int(_w * _h * x422.BYTES_PER_PX_422_10B))
+                print("      DESC: %d 条 / %d 槽（%s） 缓冲 %.1fx"
+                      % (len(_addrs), len(_runs),
+                         " ".join("%s %d/%d" % (r, sum(1 for d in _addrs if x422._run_of(d) == r),
+                                                len(x422.T422.SIBLING_422_RUN[r][2])) for r in _runs),
+                         (float(_cap) / _frame) if _frame else 0.0))
+            except Exception as e:
+                print("      [!] 覆盖率计算失败: %s" % e)
+    except Exception as e:
+        print(f"\n[!] 4:2:2 探索档清单省略: {e}")
+    # ---- 探索版 低帧率兼容探针（未实测，不进 VERIFIED_STAGES） ----
+    try:
+        import mlmode_s9_lowfps_exp as lf
+        print("\n=== [探索版 · 未实测] 低帧率兼容性探针 (%d 档) ===" % len(lf.MODES))
+        print("    定位: 母档已验证的高帧几何, 只换菜单/帧率家族降到 25p/29.97p; 原生 drv=0x08 不合成时序")
+        print("    计划: docs/09「Round 1C · PAL 低帧率兼容探针」+ Round 2 步骤 2.4")
+        print("    离线门: python -X utf8 tools/mlmode_s9_lowfps_exp.py selftest")
+        print("    证据: cs4k_240(50p)+cs4k_25p(25p) 已双双 PASS, 本组把结论外推到 3K OG/2K OG")
+        for mid in sorted(lf.MODES):
+            print(f"\n  [{mid}]")
+            print(f"      说明: {lf.MODES[mid]['title']}")
+            print(f"      菜单: {lf.MODES[mid]['menu']}")
+            print(f"      安装: python -X utf8 tools/mls9txt.py build --lowfps  -> S9_{mid.upper()}.TXT")
+    except Exception as e:
+        print(f"\n[!] 低帧率探索档清单省略: {e}")
     return 0
 
 

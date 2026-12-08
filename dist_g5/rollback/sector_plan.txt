@@ -1,0 +1,99 @@
+# eMMC 扇区备份 / 回滚桩（ARM64，call 方式注入）
+# emmc_read  = 0x11CB45340(offset, buf, len)
+# emmc_write = 0x11CB45060(src, offset, len)
+# 缓冲约定：0x11E5AB400（baseline 读入区，BUF_MAX=0xB000）
+# 注意：汇编里 mov xN,#imm 只能表达非负 16 位；跨多档必须 movz+movk，
+#       否则低 16 位为负的值会被汇编器当成 MOVN 或直接报错。
+
+## 基准：先 movz+movk 把 BUF_VA 落进 x19（桩入口自查）
+  movz x19, #0xB400, lsl 0
+  movk x19, #0x1E5A, lsl 16
+  movk x19, #0x1, lsl 32   ; x19 = 0x11E5AB400
+
+## 备份：读 7 个扇区到 0x11E5AB400 起（每扇区 512B，共 3584B）
+  # sector 0  0x02cc0000 -> buf+0x0
+  movz x0, #0           ; offset = 0x2cc0000
+  movk x0, #716, lsl 16
+  add x1, x19, #0       ; buf = 0x11E5AB400 + 0x0
+  mov x2, #0x200
+  bl 0x11CB45340
+  # sector 1  0x03abb200 -> buf+0x200
+  movz x0, #45568           ; offset = 0x3abb200
+  movk x0, #939, lsl 16
+  add x1, x19, #512       ; buf = 0x11E5AB400 + 0x200
+  mov x2, #0x200
+  bl 0x11CB45340
+  # sector 2  0x03abb400 -> buf+0x400
+  movz x0, #46080           ; offset = 0x3abb400
+  movk x0, #939, lsl 16
+  add x1, x19, #1024       ; buf = 0x11E5AB400 + 0x400
+  mov x2, #0x200
+  bl 0x11CB45340
+  # sector 3  0x03abb600 -> buf+0x600
+  movz x0, #46592           ; offset = 0x3abb600
+  movk x0, #939, lsl 16
+  add x1, x19, #1536       ; buf = 0x11E5AB400 + 0x600
+  mov x2, #0x200
+  bl 0x11CB45340
+  # sector 4  0x03abb800 -> buf+0x800
+  movz x0, #47104           ; offset = 0x3abb800
+  movk x0, #939, lsl 16
+  add x1, x19, #2048       ; buf = 0x11E5AB400 + 0x800
+  mov x2, #0x200
+  bl 0x11CB45340
+  # sector 5  0x03abba00 -> buf+0xa00
+  movz x0, #47616           ; offset = 0x3abba00
+  movk x0, #939, lsl 16
+  add x1, x19, #2560       ; buf = 0x11E5AB400 + 0xa00
+  mov x2, #0x200
+  bl 0x11CB45340
+  # sector 6  0x0308dc00 -> buf+0xc00
+  movz x0, #56320           ; offset = 0x308dc00
+  movk x0, #776, lsl 16
+  add x1, x19, #3072       ; buf = 0x11E5AB400 + 0xc00
+  mov x2, #0x200
+  bl 0x11CB45340
+
+## 回写：把 buf 中的 7 扇区写回原位（顺序反过来更安全）
+  # sector 6  0x0308dc00 <- buf+0xc00
+  add x0, x19, #3072
+  movz x1, #56320
+  movk x1, #776, lsl 16
+  mov x2, #0x200
+  bl 0x11CB45060
+  # sector 5  0x03abba00 <- buf+0xa00
+  add x0, x19, #2560
+  movz x1, #47616
+  movk x1, #939, lsl 16
+  mov x2, #0x200
+  bl 0x11CB45060
+  # sector 4  0x03abb800 <- buf+0x800
+  add x0, x19, #2048
+  movz x1, #47104
+  movk x1, #939, lsl 16
+  mov x2, #0x200
+  bl 0x11CB45060
+  # sector 3  0x03abb600 <- buf+0x600
+  add x0, x19, #1536
+  movz x1, #46592
+  movk x1, #939, lsl 16
+  mov x2, #0x200
+  bl 0x11CB45060
+  # sector 2  0x03abb400 <- buf+0x400
+  add x0, x19, #1024
+  movz x1, #46080
+  movk x1, #939, lsl 16
+  mov x2, #0x200
+  bl 0x11CB45060
+  # sector 1  0x03abb200 <- buf+0x200
+  add x0, x19, #512
+  movz x1, #45568
+  movk x1, #939, lsl 16
+  mov x2, #0x200
+  bl 0x11CB45060
+  # sector 0  0x02cc0000 <- buf+0x0
+  add x0, x19, #0
+  movz x1, #0
+  movk x1, #716, lsl 16
+  mov x2, #0x200
+  bl 0x11CB45060

@@ -4,7 +4,7 @@
 >
 > **https://wlxz-v.github.io/lumix-s9-mod/**
 >
-> Chrome / Edge / 安卓 Chrome 直接打开，四步走完：WebUSB 开串口 → WebSerial 注入 ProRes → 原生菜单 + 15 档 → 实时日志。
+> Chrome / Edge / 安卓 Chrome 直接打开，四步走完：WebUSB 开串口 → WebSerial 注入 ProRes → 原生菜单 + 14 档 → 实时日志。
 > 本地离线用 `启动网页激活器.bat`（Windows）/ `.command`（macOS）/ `-linux.sh`（Linux）/ `.sh`（Termux）。
 > 纯前端，无后端、无上传、无 CDN 依赖；全部补丁字来自 `tools/mlprores.py` 与 `tools/mls9txt.py`，构建期逐字节比对。
 
@@ -39,7 +39,7 @@
 | **`S8_2kog_120p`** | Track E / 2K Open Gate | **2K Open Gate 1920×1280 @ 100/119.88p**（全幅 3×3 Binning 11-bit，`drv=0x06`） | `MOV · FHD 119.88p (0x0177) / 100.00p (0x00FB)` 10-bit HEVC 4:2:0 150M | `P1057884.MOV`：**HEVC `1920x1280` @100p** `yuv420p10le` **65.9 Mbps**（672 帧 / 6.72s，245.8 MP/s）；**CLAHE-SIFT `k=sx/sy`=`1.0000`**（175 内点）、97/100 唯一帧（MAD 0.8） | ✅ PASS |
 | **`S9_3k_cs_120p`** | Track E / 3K CinemaScope | **3K 宽银幕 2880×1152 @ 100/119.88p**（全幅 2×2 原生 HFR 11-bit，`drv=0x17`，裁切 5760×2304） | `MOV · FHD 119.88p (0x0177) / 100.00p (0x00FB)` 10-bit HEVC 4:2:0 150M | `P1057885.MOV`：**HEVC `2880x1152` @100p** `yuv420p10le` **114.6 Mbps**（480 帧 / 4.8s，331.8 MP/s）；**CLAHE-SIFT `k=sx/sy`=`1.0000`**（474 内点）、100/100 唯一帧（MAD 1.52） | ✅ PASS |
 | **`S10_3k_us_120p`** | Track E / 3K UltraScope | **3K 超宽 2880×960 @ 100/119.88p**（全幅 2×2 原生 HFR 11-bit，`drv=0x17`，裁切 5760×1920） | `MOV · FHD 119.88p (0x0177) / 100.00p (0x00FB)` 10-bit HEVC 4:2:0 150M | `P1057886.MOV`：**HEVC `2880x960` @100p** `yuv420p10le` **106.7 Mbps**（576 帧 / 5.76s，276.5 MP/s）；**CLAHE-SIFT `k=sx/sy`=`1.0000`**（474 内点）、100/100 唯一帧（MAD 1.7） | ✅ PASS |
-| **`S11_24k_og_100p`** | Track E / 2.4K Open Gate | **2.4K Open Gate 2400×1600 @ 100.00p**（全幅 2×2 11-bit `drv=0x09` + 自定义时序 `hmax=448 / vmax=2142 / ws5=60`） | `MOV · FHD 100.00p (0x00FB)` 10-bit HEVC 4:2:0 150M（PAL） | `P1057892.MOV`：**HEVC `2400x1600` @100p** `yuv420p10le` **111.1 Mbps**（1104 帧 / 11.04s，384.0 MP/s）；**CLAHE-SIFT `k=sx/sy`=`1.0000`**（405 内点）、100/100 唯一帧（MAD 1.66） | ✅ PASS |
+| **`S11_24k_og_100p`** ⚠️**已下架** | Track E / 2.4K Open Gate | **2.4K Open Gate 2400×1600 @ 100.00p**（全幅 2×2 11-bit `drv=0x09` + 自定义时序 `hmax=448 / vmax=2142 / ws5=60`） | `MOV · FHD 100.00p (0x00FB)` 10-bit HEVC 4:2:0 150M（PAL） | `P1057892.MOV`：**HEVC `2400x1600` @100p** `yuv420p10le` **111.1 Mbps**（1104 帧 / 11.04s，384.0 MP/s）；**CLAHE-SIFT `k=sx/sy`=`1.0000`**（405 内点）、100/100 唯一帧（MAD 1.66） | ✅ PASS |
 | **`S12_3kog_100p`** | Track E / 3K Open Gate 旗舰 | **3K Open Gate 2880×1920 @ 100.00p**（全幅 2×2 11-bit `drv=0x09`，553 MP/s 单核甜点，`hmax=448 / vmax=2142 / ws60`） | `MOV · FHD 100.00p (0x00FB)` 10-bit HEVC 4:2:0 150M（PAL） | `P1057894.MOV`：**HEVC `2880x1920` @100p** `yuv420p10le` **40.7 Mbps**（1056 帧 / 10.56s，553.0 MP/s）；**CLAHE-SIFT `k=sx/sy`=`1.0000`**（405 内点）、100/100 唯一帧（MAD 1.39） | ✅ PASS |
 
 | **`S13_2kog_60p`** | Track D / 2K Open Gate | **2K Open Gate 1920×1280 @ 48/50/60p**（全幅 3:2，UHD 路径 2×2 Binning 12-bit `drv=0x08`） | `MOV · 4K (3840×2160) 50p/59.94p/48p` 10-bit HEVC 4:2:0 | 离线编译 **110 qword**（102 固件 + 8 Scratch，与 `S6`/`S7` 同构，二者均已真机 PASS）；成片待落 | ⏳ 待实拍 |
@@ -84,7 +84,7 @@ ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,profile,pix
 | `S8_2kog_120p` | 2K Open Gate 1920×1280 @ 100 / 119.88p | **MOV · FHD 119.88p（0x0177）或 100.00p（0x00FB）· 10-bit HEVC 4:2:0 150M** | 100p 需 **PAL** | 关闭 E-防抖；切走再切回 |
 | `S9_3k_cs_120p` | 3K 宽银幕 2880×1152 @ 100 / 119.88p | **MOV · FHD 119.88p（0x0177）或 100.00p（0x00FB）· 10-bit HEVC 4:2:0 150M** | 100p 需 **PAL** | 关闭 E-防抖；切走再切回 |
 | `S10_3k_us_120p` | 3K UltraScope 2880×960 @ 100 / 119.88p | **MOV · FHD 119.88p（0x0177）或 100.00p（0x00FB）· 10-bit HEVC 4:2:0 150M** | 100p 需 **PAL** | 关闭 E-防抖；切走再切回 |
-| `S11_24k_og_100p` | 2.4K Open Gate 2400×1600 @ 100.00p | **MOV · FHD 100.00p（0x00FB）· 10-bit HEVC 4:2:0 150M** | 必须 **PAL** | 关闭 E-防抖；切走再切回 |
+| ~~`S11_24k_og_100p`~~ ⚠️**已下架（恶性 bug）** | 2.4K Open Gate 2400×1600 @ 100.00p | **MOV · FHD 100.00p（0x00FB）· 10-bit HEVC 4:2:0 150M** | 必须 **PAL** | 关闭 E-防抖；切走再切回 |
 | `S12_3kog_100p` | 3K Open Gate 2880×1920 @ 100.00p | **MOV · FHD 100.00p（0x00FB）· 10-bit HEVC 4:2:0 150M** | 必须 **PAL** | 关闭 E-防抖；切走再切回 |
 | `S0b_native_menu` | 原生 42 档 ProRes 422/HQ + 43 档 200–800M All-Intra | **录制文件格式 → ProRes**；或 **MOV 列表底部 200M–800M · 10-bit 4:2:2 All-Intra** | 任意 | 武装后切一次系统频率/录制格式刷新菜单 |
 | `S1_nr0_full` | 任意画质（只改 ISP，不动编码） | 任意（建议 ProRes 818M 或 4K 25p 150M） | 任意 | **武装后切一次 Photo Style**（Standard→V-Log→Standard） |

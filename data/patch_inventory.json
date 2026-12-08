@@ -421,7 +421,8 @@
       "total_qwords": 78,
       "fw_qwords": 71,
       "scratch_qwords": 7,
-      "changed_qwords": 78
+      "changed_qwords": 78,
+      "withdrawn": true
     },
     "S12_3kog_100p": {
       "mode": "3kog_100p",

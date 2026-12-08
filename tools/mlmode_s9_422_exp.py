@@ -16,7 +16,8 @@
 用法：
   python tools/mlmode_s9_422_exp.py list
   python tools/mlmode_s9_422_exp.py install <mode> --dry-run
-  python tools/mlmode_s9_422_exp.py install <mode> --port COM3 --force
+  python tools/mlmode_s9_422_exp.py install <mode> --port COM3 --force   # 默认 --no-lv
+  python tools/mlmode_s9_422_exp.py restore <mode> --port COM3
 """
 import argparse
 import os
@@ -28,22 +29,86 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import mlprores as mp            # noqa: E402
 import mlmode_s9 as base        # noqa: E402
+import _422_tables as T422      # noqa: E402
 
 P06_BASE = base.P06_BASE
 P09_BASE = base.P09_BASE
 
-# === H.264 10-bit 4:2:2 DESC 行（u5=0；单切片 sl=1） ===
+# === H.264 10-bit 4:2:2 DESC 行 ===
 # 与原厂 4:2:2 条目同址同构 0x60B：
-#   +0x04 = width, +0x08 = height, +0x40 = slice0_mb_rows(=h/16), +0x48 = s1, +0x4C = mbs
+#   +0x04 = width, +0x08 = height, +0x40 = slice0_mb_rows, +0x48 = s1, +0x4C = mbs
 #   +0x44 = stride（H.264 硬件编码器读取；HEVC 路径不使用，故原 mlmode_s9.py 未写）
-UHD4K_25P_422_DESCS = [(0x11D55D620, 1)]   # 3840x2160 25p   H.264 4:2:2 150M LongGOP  <- S3
-UHD4K_30P_422_DESCS = [(0x11D55D8A0, 1)]   # 3840x2160 29.97p H.264 4:2:2 150M LongGOP
-UHD4K_50P_422_DESCS = [(0x11D55FB40, 1)]   # 3840x2160 50p   H.264 4:2:2 200M LongGOP  <- S4/S6/S7/S13
-UHD4K_60P_422_DESCS = [(0x11D55FDC0, 1)]   # 3840x2160 59.94p H.264 4:2:2 200M LongGOP
-C4K_25P_422_DESCS   = [(0x11D5634A0, 1)]   # 4096x2160 25p   H.264 4:2:2 150M LongGOP  <- S3 C4K
-C4K_50P_422_DESCS   = [(0x11D564040, 1)]   # 4096x2160 50p   H.264 4:2:2 200M LongGOP  <- S4/S5 C4K
-FHD_100P_422_DESCS  = [(0x11D550AE0, 1)]   # 1920x1080 100p  H.264 4:2:2 150M LongGOP  <- S11/S12
-FHD_120P_422_DESCS  = [(0x11D5509C0, 1)]   # 1920x1080 120p  H.264 4:2:2 150M LongGOP  <- S8/S9/S10
+#
+# 【U1 修复】锚点不再只改 1 条：一个菜单槽在 0x11D620000 的扁平记录数组里是一段
+# 连续 run（步长 0x18 = DESC_ptr/subA_ptr/subB_ptr），run 内每条记录的 (w,h) 相同、
+# 只有 f0C/f20/码率不同 —— 那就是同一槽的全部画质变体。只改 1 条时，机内菜单实际
+# 选中的变体大概率不是被改的那条（命中率 16%）。_desc422_ops 默认按 run 全量展开。
+UHD4K_25P_422_DESCS = [(0x11D55D620, 1)]   # 3840x2160 25p/29.97p 槽（run UHD25 n=8）
+UHD4K_2997P_422_DESCS = [(0x11D55E2E0, 1)] # 同上槽的另一锚点（展开后同一 run）
+UHD4K_50P_422_DESCS = [(0x11D55FB40, 1)]   # 3840x2160 50p/59.94p 槽（run UHD50 n=12）
+UHD4K_5994P_422_DESCS = [(0x11D560680, 1)] # 同上槽的另一锚点
+C4K_25P_422_DESCS   = [(0x11D5634A0, 1)]   # 4096x2160 25p 槽（run C4K25 n=3）
+C4K_50P_422_DESCS   = [(0x11D564040, 1)]   # 4096x2160 50p 槽（run C4K50 n=12）
+FHD_100P_422_DESCS  = [(0x11D550AE0, 1)]   # 1920x1080 100p/120p/96p/60p/48p 槽（run FHD100 n=12）
+FHD_120P_422_DESCS  = [(0x11D5509C0, 2)]   # 1920x1080 120p 双切片槽（run FHD120 n=4，全 sl=2）
+
+# 库存字段快照（fw 0210 P06 实测 dump）。_desc422_ops 用它做 stock 断言：
+# 任何一条对不上 -> 说明地址表或固件版本变了，立刻失败而不是盲写。
+# 结构（0x60B，H.264 分支）：+0x04=w, +0x08=h, +0x40=s0, +0x44=stride(库存恒 0),
+#                             +0x48=s1, +0x4C=mbs, +0x3C=slice 数
+STOCK_422_DESC = T422.STOCK_422_SIBLING
+
+# 全局开关：True = 按 run 全量展开（U1 默认）；False = 只写锚点（旧行为，仅用于 A/B 对照）
+EXPAND_SIBLINGS = True
+
+# 4:2:2 10-bit 每像素字节数（Y 10bit 4:2:2 = 2 sample/px * 10bit = 2.5 B/px）
+BYTES_PER_PX_422_10B = 2.5
+
+
+def _run_of(dva: int) -> str:
+    """返回该 DESC 所属的 run 名；不在任何已知 run 内 -> KeyError。"""
+    try:
+        return T422.DESC_422_RUN[dva]
+    except KeyError:
+        raise KeyError("DESC 0x%09X 不属于任何已知兄弟 run —— 先跑 tools/_gen_422_tables.py 更新表" % dva)
+
+
+def _expand_run(descs: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
+    """把锚点列表展开成整槽 run 的全量 DESC 列表（按 run 内库存顺序，去重保序）。
+
+    切片数取库存值（SIBLING_422_RUN 里带），因此传入的切片数只在 run 未知时作为兜底。
+    """
+    if not EXPAND_SIBLINGS:
+        return list(descs)
+    seen = []
+    out = []
+    for dva, sl in descs:
+        run = _run_of(dva)
+        _w, _h, members = T422.SIBLING_422_RUN[run]
+        for mdva, msl, _f0c, _f20, _br in members:
+            if mdva in seen:
+                continue
+            seen.append(mdva)
+            out.append((mdva, msl))
+    return out
+
+
+def _buf_capacity(dva: int) -> int:
+    """该 DESC 所属缓冲子表的最大条目（字节）= 编码器缓冲池上界。"""
+    suba = T422.DESC_422_SUBA[dva]
+    return T422.STOCK_422_SUBTAB_MAX[suba]
+
+
+def _check_buf_capacity(dva: int, w: int, h: int) -> float:
+    """U2 门限：4:2:2 10-bit 单帧字节数必须 <= 该族缓冲池上界。返回占用比。"""
+    need = w * h * BYTES_PER_PX_422_10B
+    cap = _buf_capacity(dva)
+    ratio = need / float(cap)
+    if need > cap:
+        raise ValueError(
+            "422 缓冲溢出 @0x%09X: %dx%d 需 %.1f MB > subA 0x%09X 上限 %.1f MB"
+            % (dva, w, h, need / 1048576.0, T422.DESC_422_SUBA[dva], cap / 1048576.0))
+    return ratio
 
 
 def _hlen(w: int, h: int) -> bool:
@@ -52,35 +117,69 @@ def _hlen(w: int, h: int) -> bool:
 
 
 def _desc422_ops(descs: List[Tuple[int, int]], w: int, h: int,
-                 stride: Optional[int] = None):
-    """H.264 4:2:2 单切片 DESC 几何写入。
+                 stride: Optional[int] = None,
+                 expand: Optional[bool] = None):
+    """H.264 4:2:2 DESC 几何写入（U1：默认按整槽 run 全量展开）。
 
-    s0 = 宏块行数 ceil(h/16)；s1 = 0；mbs = 0（单切片由 s0 决定）。
-    stride 默认对齐到 64（2880/3840/4096/1920 天然满足；2976 只到 32，属风险项）。
+    - 单切片：s0 = ceil(h/16), s1 = 0, mbs = 0
+    - 双切片：s0 = mb_h//2, s1 = mb_h-s0, mbs = mb_w*s0（FHD 120p 库存即 34+34）
+    - +0x44 stride：库存 61 条 H.264 记录全部为 0（编码器自行推导），
+      默认**不写**；只有显式传 stride 才写。
+    - 每条字段都带 stock 断言（STOCK_422_DESC / STOCK_422_SIBLING），地址表或固件一变立刻失败。
+    - U2 门限：每个 DESC 目标几何的 4:2:2 10-bit 单帧字节必须 <= 其 subA 缓冲池上界。
     """
     if not _hlen(w, h):
         raise ValueError("H.264 422: width %d is not 16-aligned" % w)
+    use_expand = EXPAND_SIBLINGS if expand is None else expand
+    targets = _expand_run(descs) if use_expand else list(descs)
+    mb_w = w >> 4
     mb_h = (h + 15) >> 4
-    st = stride if stride else ((w + 63) // 64) * 64
     out = []
-    for dva, _sl in descs:
+    for dva, sl in targets:
+        if dva not in STOCK_422_DESC:
+            raise KeyError("无库存快照的 422 DESC 0x%09X —— 先 dump 校验再加入地址表" % dva)
+        sw, sh, ss0, ss1, smbs = STOCK_422_DESC[dva]
+        _check_buf_capacity(dva, w, h)          # U2：缓冲池上界硬门限
+        if sl == 2:
+            s0 = mb_h // 2
+            s1 = mb_h - s0
+            mbs = mb_w * s0
+        else:
+            s0, s1, mbs = mb_h, 0, 0
         out.extend([
-            ("u32", dva + 0x04, w, None),
-            ("u32", dva + 0x08, h, None),
-            ("u32", dva + 0x40, mb_h, None),
-            ("u32", dva + 0x48, 0, None),
-            ("u32", dva + 0x4C, 0, None),
-            ("u32", dva + 0x44, st, None),
+            ("u32", dva + 0x04, w,  sw),
+            ("u32", dva + 0x08, h,  sh),
+            ("u32", dva + 0x40, s0, ss0),
+            ("u32", dva + 0x48, s1, ss1),
+            ("u32", dva + 0x4C, mbs, smbs),
         ])
+        if stride is not None:
+            out.append(("u32", dva + 0x44, stride, 0))
     return out
 
 
+def desc_coverage(descs: List[Tuple[int, int]]) -> Tuple[int, int]:
+    """返回 (展开后覆盖的 DESC 条数, 涉及 run 数) —— 用于 list/审计展示覆盖率。"""
+    exp = _expand_run(descs)
+    runs = sorted({_run_of(d) for d, _sl in descs})
+    return len(exp), len(runs)
+
+
+# HEVC 专属结构区（P06）：4:2:2 试验一律不写，保证"只换编码路径"单变量成立。
+#   0x11D550000-0x11D570000 : HEVC DESC 行（UHD4K/C4K/6K OG 全族）
+#   0x11D627000-0x11D634000 : HEVC TILE 入口表 + RECTS 数组 + WH 数组
+# 注意：422 自己的 DESC（0x11D55D620 等）也落在第一个区内，所以 strip 必须
+# 在 append 422 DESC 之前执行（_build_shared_layer 即此顺序）。
+HEVC_ONLY_REGIONS = ((0x11D550000, 0x11D570000, "HEVC-DESC"),
+                     (0x11D627000, 0x11D634000, "HEVC-TILE"))
+
+
 def _strip_hevc_tiles(ops):
-    """丢弃 HEVC TILE 表族 qword（本试验只验证 4:2:2 编码路径，不改 HEVC 结构）。"""
+    """丢弃 HEVC DESC + TILE 全族 qword（422 试验只验证 H.264 编码路径）。"""
     keep = []
     for op in ops:
         va = op[1]
-        if isinstance(va, int) and 0x11D62F000 <= va <= 0x11D640000:
+        if isinstance(va, int) and any(lo <= va < hi for lo, hi, _n in HEVC_ONLY_REGIONS):
             continue
         keep.append(op)
     return keep
@@ -99,21 +198,59 @@ def _u_build_3kog422(w, h, w0, w1, lv, descs=None):
 
 def _u_build_cs4k422(crop_uhd, crop_c4k, h_uhd, h_c4k, lv_h, asp_uhd, asp_c4k,
                      high_fps, lv):
+    """4K/C4K CinemaScope 4:2:2。
+
+    两条出口几何不同：UHD 分支 = 3840×h_uhd，C4K 分支 = 4096×h_c4k。
+    旧版把两条都写成 3840×h_uhd（C4K DESC 被污染成 3840 宽），这里分开写。
+    """
     ops = base._build_cs4k(crop_uhd, crop_c4k, h_uhd, h_c4k, lv_h,
                            asp_uhd, asp_c4k, high_fps, lv)
+    out = _strip_hevc_tiles(ops)
     if high_fps:
-        descs = UHD4K_50P_422_DESCS + C4K_50P_422_DESCS
+        out.extend(_desc422_ops(UHD4K_50P_422_DESCS, 3840, h_uhd))
+        out.extend(_desc422_ops(C4K_50P_422_DESCS, 4096, h_c4k))
     else:
-        descs = UHD4K_25P_422_DESCS + C4K_25P_422_DESCS
-    return _build_shared_layer(ops, descs, 3840, h_uhd)
+        out.extend(_desc422_ops(UHD4K_25P_422_DESCS, 3840, h_uhd))
+        out.extend(_desc422_ops(C4K_25P_422_DESCS, 4096, h_c4k))
+    return out
 
 
-def _u_build_fhd_hfr422(w, h, lv, crop_wh, lv_asp, route_xpan, is_pal100):
-    ops = base._build_fhd_hfr_og(base.DRV_FHD_HFR_22, w, h, None, None, None, lv,
+def _u_build_fhd_hfr422(w, h, lv, crop_wh, lv_asp, route_xpan, is_pal100,
+                        drv=None, timing=None):
+    """FHD HFR 4:2:2 档。drv / timing 必须与几何匹配。
+
+    * 3:2 Open Gate (2K / 2.4K / 3K) 需要全高读出：
+        - 2K OG 1920x1280 -> drv=0x06 (act 2020x1352) + 原厂 3x3 100p 时序块
+        - 2.4K/3K OG     -> drv=0x09 (act 3032x2012) + 合成 100p 时序块 (hmax=464/vmax=2069)
+    * 全宽宽银幕 3K CS 2880x1152 才用 drv=0x17 (act 3032x1176, 原生 100p 时序, 半高)。
+
+    旧版无条件用 0x17：3:2 几何 (h=1280/1600/1920) 全部垂直越界 3032x1176，
+    必被传感器裁掉下半幅 -> 拉扁 / 冻结。此处按 drv 有效窗硬校验，错配直接抛错。
+    """
+    if drv is None:
+        drv = base.DRV_FHD_HFR_22
+    row_va, blk_va, synth = timing if timing is not None else (None, None, None)
+    aw, ah = _DRV_ACTIVE.get(drv, (0, 0))
+    if ah and h > ah:
+        raise AssertionError(
+            "%dx%d 无法用 drv=0x%02X（有效窗 %dx%d，垂直越界 %d 行）"
+            % (w, h, drv, aw, ah, h - ah))
+    ops = base._build_fhd_hfr_og(drv, w, h, row_va, blk_va, synth, lv,
                                  crop_wh=crop_wh, lv_asp=lv_asp,
                                  route_xpan=route_xpan)
     descs = FHD_100P_422_DESCS if is_pal100 else FHD_120P_422_DESCS
     return _build_shared_layer(ops, descs, w, h)
+
+
+# 各 drv 的传感器有效读出窗（宽, 高）。数值取自 tools/mlmode_s9.py 的驱动注释，
+# 用于把"输出几何 vs 驱动窗"的错配在离线阶段就拦下来。
+_DRV_ACTIVE = {
+    0x06: (2020, 1352),   # 11-bit 3x3 FF 2K OG
+    0x08: (3032, 2012),   # 12-bit 2x2 FF 3K OG
+    0x09: (3032, 2012),   # 11-bit 2x2 FF 3K OG
+    0x0C: (6064, 2360),   # 11-bit 1x1 6K 宽银幕
+    0x17: (3032, 1176),   # 11-bit 2x2 全宽半高（3K CS 专用）
+}
 
 
 EXPERIMENTAL_MODES = {
@@ -163,7 +300,10 @@ EXPERIMENTAL_MODES = {
         "src": "S8_2kog_120p",
         "title": "[EXP] 2K Open Gate 1920x1280 100p -> H.264 10-bit 4:2:2 150M",
         "menu":  "MOV / FHD 100.00p 10-bit H.264 4:2:2 150M (探索版，未实测)",
-        "build": lambda lv: _u_build_fhd_hfr422(1920, 1280, lv, (5952, 3968), (3, 2), False, True),
+        "build": lambda lv: _u_build_fhd_hfr422(
+            1920, 1280, lv, (5952, 3968), (3, 2), False, True,
+            drv=base.DRV_2K_OG_11B,
+            timing=(base.TIMING_ROW_2K100_VA, base.TIMING_100P_3X3_VA, None)),
     },
     "x422_3k_cs_120p": {
         "src": "S9_3k_cs_120p",
@@ -175,13 +315,21 @@ EXPERIMENTAL_MODES = {
         "src": "S11_24k_og_100p",
         "title": "[EXP] 2.4K Open Gate 2400x1600 100p -> H.264 4:2:2 150M",
         "menu":  "MOV / FHD 100.00p 10-bit H.264 4:2:2 150M (探索版，未实测)",
-        "build": lambda lv: _u_build_fhd_hfr422(2400, 1600, lv, (5952, 3968), (3, 2), False, True),
+        "build": lambda lv: _u_build_fhd_hfr422(
+            2400, 1600, lv, (5952, 3968), (3, 2), False, True,
+            drv=base.DRV_3K_OG_11B,
+            timing=(base.TIMING_ROW_3K100_VA, base.SCR_TIM_3K100_VA,
+                    base.TIMING_3K100_SYNTH_U32)),
     },
     "x422_3kog_100p": {
         "src": "S12_3kog_100p",
         "title": "[EXP][HIGH-RISK] 3K Open Gate 2880x1920 100p -> H.264 4:2:2 (553 MP/s)",
         "menu":  "MOV / FHD 100.00p 10-bit H.264 4:2:2 150M (探索版，未实测)",
-        "build": lambda lv: _u_build_fhd_hfr422(2880, 1920, lv, (5952, 3968), (3, 2), False, True),
+        "build": lambda lv: _u_build_fhd_hfr422(
+            2880, 1920, lv, (5952, 3968), (3, 2), False, True,
+            drv=base.DRV_3K_OG_11B,
+            timing=(base.TIMING_ROW_3K100_VA, base.SCR_TIM_3K100_VA,
+                    base.TIMING_3K100_SYNTH_U32)),
     },
 }
 
@@ -189,18 +337,46 @@ EXPERIMENTAL_MODES = {
 def cmd_list(args):
     print("=== [探索版 未实测] 4:2:2 试验档位清单 (%d 个) ===" % len(EXPERIMENTAL_MODES))
     print("    [!] 以下全部未在任何真机拍过片，禁止当作已验证档位使用。")
+    print("    U1: 每个档位按整槽 run 全量改 DESC（命中率 100%，旧版只改锚点 = 16%）。")
+    print("    U2: 每档先过缓冲门限：帧字节 w*h*%.1f 必须 <= 该 DESC 的 subA 缓冲池上界。"
+          % BYTES_PER_PX_422_10B)
+    tot_desc, tot_run = 0, 0
     for mid, info in EXPERIMENTAL_MODES.items():
         print("")
         print("  [%s] (来源 %s)" % (mid, info["src"]))
         print("      说明: %s" % info["title"])
         print("      菜单: %s" % info["menu"])
+        try:
+            ops = info["build"](False)
+            dw = [va for kd, va, _v, _e in ops if isinstance(va, int) and kd == "u32"]
+            addrs = sorted({dva for va in dw for dva in STOCK_422_DESC
+                            if dva + 0x04 <= va < dva + 0x60})
+            runs = sorted({_run_of(d) for d in addrs})
+            cov = ["%s %d/%d" % (r, sum(1 for d in addrs if _run_of(d) == r),
+                                 len(T422.SIBLING_422_RUN[r][2])) for r in runs]
+            cap_min = min(_buf_capacity(d) for d in addrs) if addrs else 0
+            frame = 0
+            for d in addrs:
+                wv = next((op[2] for op in ops if isinstance(op[1], int) and op[1] == d + 0x04), 0)
+                hv = next((op[2] for op in ops if isinstance(op[1], int) and op[1] == d + 0x08), 0)
+                frame = max(frame, int(wv * hv * BYTES_PER_PX_422_10B))
+            tot_desc += len(addrs)
+            tot_run += len(runs)
+            print("      DESC: %d 条 / %d 槽 (%s)" % (len(addrs), len(runs), " ".join(cov)))
+            print("      缓冲: 帧 %d B / 池 >=%d B = %.1fx 余量"
+                  % (frame, cap_min, (float(cap_min) / frame) if frame else 0.0))
+        except Exception as e:
+            print("      [!] build 失败: %s" % e)
+    print("")
+    print("  合计：%d 个档位、累计 %d 条 DESC 写入（旧版锚点方案每档 1 条 = 16%% 命中）。"
+          % (len(EXPERIMENTAL_MODES), tot_desc))
     return 0
 
 
 def cmd_install(args):
     _, p06, _, p09 = base._load_bins()
     info = EXPERIMENTAL_MODES[args.mode]
-    ops = info["build"](not args.no_lv)
+    ops = info["build"](args.with_lv)
     qwords = base._compile_qwords(ops, p06, p09)
     if args.dry_run:
         print("[DRY-RUN][EXP-422] %s (%s): %d qwords ready." % (args.mode, info["title"], len(qwords)))
@@ -229,9 +405,63 @@ def cmd_install(args):
         for qva, stk, pat, is_scr in qwords:
             mp._eq_bytes(c, qva, struct.pack("<Q", pat))
             written += 1
-        print("[%s] EXP install done: %d/%d qwords written (Live View %s)."
-              % (port, written, len(qwords), "OFF(--no-lv)" if args.no_lv else "ON"))
+        # 读回抽检：FW 每 16 条抽 1 条 + 全部 scratch。
+        # 热写途中 USB-CDC 掉线时写命令会被静默丢弃，没有回读就只能靠"取景冻死"才发现。
+        fw_items = [q for q in qwords if not q[3]]
+        probe = fw_items[::16] + [q for q in qwords if q[3]]
+        bad = []
+        for qva, _stk, pat, _scr in probe:
+            rb = struct.unpack("<Q", mp._dq_bytes(c, qva, 8))[0]
+            if rb != pat:
+                bad.append((qva, rb, pat))
+        if bad:
+            raise RuntimeError(
+                "Readback mismatch %d/%d @0x%x live=0x%016x expect=0x%016x "
+                "—— USB 疑似掉线/失步，立即 restore 或扣电池 5 秒后重来"
+                % (len(bad), len(probe), bad[0][0], bad[0][1], bad[0][2]))
+        print("[%s] EXP install done: %d/%d qwords written, readback %d/%d OK (Live View %s)."
+              % (port, written, len(qwords), len(probe), len(probe),
+                 "ON(--with-lv)" if args.with_lv else "OFF(默认)"))
         print("!!! 现在切机内菜单到 H.264 4:2:2 150M/200M 条目并切回来一次，观察取景是否冻结。")
+        return 0
+    finally:
+        try:
+            c.close()
+        except Exception:
+            pass
+
+
+def cmd_restore(args):
+    """把该 422 档位写过的 qword 全部还原为库存值，并清空其 scratch 区。
+
+    与基座一致：先逆序还原 FW 指针/几何，再把 scratch（合成时序块、追加 DESC 区）归零。
+    每档切档前跑一次，避免 4:2:2 各档共用 DESC 地址时互相叠写。
+    """
+    _, p06, _, p09 = base._load_bins()
+    info = EXPERIMENTAL_MODES[args.mode]
+    ops = info["build"](args.with_lv)
+    qwords = base._compile_qwords(ops, p06, p09)
+    c, port = mp._open_console(args.port)
+    try:
+        base._check_camera(c, port)
+        restored = 0
+        for qva, stk, pat, is_scr in reversed(qwords):
+            if is_scr:
+                continue
+            cur = struct.unpack("<Q", mp._dq_bytes(c, qva, 8))[0]
+            if cur != stk:
+                mp._eq_bytes(c, qva, struct.pack("<Q", stk))
+                rb = struct.unpack("<Q", mp._dq_bytes(c, qva, 8))[0]
+                if rb != stk:
+                    raise RuntimeError("Restore mismatch @0x%x" % qva)
+                restored += 1
+        scr_cleared = 0
+        for qva, stk, pat, is_scr in reversed(qwords):
+            if is_scr and pat != 0:
+                mp._eq_bytes(c, qva, struct.pack("<Q", 0))
+                scr_cleared += 1
+        print("[%s] EXP422 '%s' RESTORED TO STOCK (%d qwords, %d scratch zeroed)."
+              % (port, args.mode, restored, scr_cleared))
         return 0
     finally:
         try:
@@ -248,10 +478,19 @@ def main():
     p = sub.add_parser("install")
     p.add_argument("mode")
     p.add_argument("--port", default=None)
-    p.add_argument("--no-lv", action="store_true")
+    p.add_argument("--with-lv", action="store_true",
+                   help="opt-in True Live View 热写（默认关闭；热写 0x11CC5FA74.. 会致 USB-CDC 掉线）")
+    p.add_argument("--no-lv", action="store_true", help=argparse.SUPPRESS)  # 旧命令兼容，等价于默认
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--force", action="store_true")
     p.set_defaults(fn=cmd_install)
+    p = sub.add_parser("restore")
+    p.add_argument("mode")
+    p.add_argument("--port", default=None)
+    p.add_argument("--with-lv", action="store_true",
+                   help="与安装时一致才还原得干净（install 用过 --with-lv 时这里也要带）")
+    p.add_argument("--no-lv", action="store_true", help=argparse.SUPPRESS)
+    p.set_defaults(fn=cmd_restore)
     args = ap.parse_args()
     if not getattr(args, "fn", None):
         ap.print_help()

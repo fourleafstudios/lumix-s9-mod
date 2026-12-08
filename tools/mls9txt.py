@@ -192,11 +192,46 @@ def menu_table_blob() -> bytes:
     return bytes(buf)
 
 
-def mode_qwords(mode_key: str) -> List[Tuple[int, int, int, bool]]:
+EXP_TOOLS_DIR = os.path.join(ROOT, "experimental_hfr_120p_untested", "tools")
+
+
+def _mode_table():
+    """mode_key -> (owner_module, mode_info)。
+
+    三处引擎共存：正式 15 档（mlmode_s9）、低帧 3 档（mlmode_s9_lowfps_exp）、
+    E1..E10 探针（experimental_hfr_120p_untested/tools/mlmode_s9_hfr_exp.py）。
+    编译必须用**拥有该 mode 的模块**，因为 stock 断言表跟着各自引擎走。
+    """
     import mlmode_s9
-    _p06_path, p06, _p09_path, p09 = mlmode_s9._load_bins()
-    mode = mlmode_s9.MODES[mode_key]
+    t = {k: (mlmode_s9, v) for k, v in mlmode_s9.MODES.items()}
+    try:
+        import mlmode_s9_lowfps_exp as _LF
+        t.update({k: (_LF, v) for k, v in _LF.MODES.items()})
+    except Exception:
+        pass
+    try:
+        if EXP_TOOLS_DIR not in sys.path:
+            sys.path.insert(0, EXP_TOOLS_DIR)
+        import mlmode_s9_hfr_exp as _HX
+        t.update({k: (_HX, v) for k, v in _HX.MODES.items()})
+    except Exception:
+        pass
+    return t
+
+
+def mode_qwords(mode_key: str) -> List[Tuple[int, int, int, bool]]:
+    owner, mode = _mode_table()[mode_key]
+    _p06_path, p06, _p09_path, p09 = owner._load_bins()
     ops = mode["build"](lv=False)
+    return owner._compile_qwords(ops, p06, p09)
+
+
+def mode_qwords_422(mode_key: str) -> List[Tuple[int, int, int, bool]]:
+    """4:2:2 试验档（mlmode_s9_422_exp.EXPERIMENTAL_MODES）。"""
+    import mlmode_s9
+    import mlmode_s9_422_exp as x422
+    _p06_path, p06, _p09_path, p09 = mlmode_s9._load_bins()
+    ops = x422.EXPERIMENTAL_MODES[mode_key]["build"](False)
     return mlmode_s9._compile_qwords(ops, p06, p09)
 
 
@@ -272,6 +307,18 @@ def build_mode(mode_key: str) -> Script:
     return scr
 
 
+def build_mode_422(mode_key: str) -> Script:
+    qwords = mode_qwords_422(mode_key)
+    scr = Script("S9_" + mode_key.upper(), mode_key)
+    scr.echo("X422-%s-BEGIN" % mode_key.upper())
+    for qva, _stock_q, patch_q, _is_scr in qwords:
+        if _stock_q == patch_q:
+            continue
+        scr.eq(qva, patch_q)
+    scr.echo("X422-%s-END" % mode_key.upper())
+    return scr
+
+
 def build_merged(scripts: List[Script], name: str = "S9AUTO") -> Script:
     """把多个模块合并成单一脚本。
 
@@ -309,6 +356,11 @@ def cmd_list(_a) -> int:
     import mlmode_s9
     print("presets:", ", ".join(sorted(PRESETS)))
     print("modes  :", ", ".join(sorted(mlmode_s9.MODES)))
+    try:
+        import mlmode_s9_lowfps_exp as _LF
+        print("lowfps :", ", ".join(sorted(_LF.MODES)), "(探索版·未实测)")
+    except Exception:
+        pass
     return 0
 
 
@@ -323,6 +375,41 @@ def cmd_build(a) -> int:
             jobs.append(BUILDERS[nm]())
     if a.mode:
         jobs.append(build_mode(a.mode))
+    if getattr(a, "lowfps", False):
+        import mlmode_s9_lowfps_exp as _LF
+        lf_scripts = [build_mode(k) for k in sorted(_LF.MODES)]
+        lf_names = []
+        for scr in lf_scripts:
+            path = os.path.join(d, scr.name + ".TXT")
+            n = write_script(scr, path)
+            lf_names.append(scr.name)
+            print("  %-22s %4d lines  %6d B" % (scr.name + ".TXT", len(scr), n))
+        merged = build_merged(lf_scripts, name="S9LOWFPS")
+        path = os.path.join(d, "S9LOWFPS.TXT")
+        n = write_script(merged, path)
+        print("  %-22s %4d lines  %6d B  <- A:\\S9LOWFPS.TXT (互斥: 每档之间必须 restore)" % ("S9LOWFPS.TXT", len(merged), n))
+        print("  lowfps modes: %s" % ", ".join(lf_names))
+        if not (a.preset or a.mode or a.all):
+            print("output: %s" % d)
+            return 0
+    if getattr(a, "x422", False):
+        import mlmode_s9_422_exp as _X
+        x_scripts = [build_mode_422(k) for k in sorted(_X.EXPERIMENTAL_MODES)]
+        x_names = []
+        for scr in x_scripts:
+            path = os.path.join(d, scr.name + ".TXT")
+            n = write_script(scr, path)
+            x_names.append(scr.name)
+            print("  %-22s %4d lines  %6d B" % (scr.name + ".TXT", len(scr), n))
+        merged = build_merged(x_scripts, name="S9AUTO_X422")
+        path = os.path.join(d, "S9AUTO_X422.TXT")
+        n = write_script(merged, path)
+        print("  %-22s %4d lines  %6d B  <- [!] 互斥合并，仅供预览；真机请只拷单档 S9_X422_*.TXT"
+              % ("S9AUTO_X422.TXT", len(merged), n))
+        print("  x422 modes: %s" % ", ".join(x_names))
+        if not (a.preset or a.mode or a.all or getattr(a, "lowfps", False)):
+            print("output: %s" % d)
+            return 0
     if a.all:
         jobs.append(build_s0b())
         jobs.append(build_menu())
@@ -420,6 +507,9 @@ def main() -> int:
     p.add_argument("--preset", choices=sorted(PRESETS), default=None)
     p.add_argument("--mode", default=None)
     p.add_argument("--all", action="store_true")
+    p.add_argument("--lowfps", action="store_true")
+    p.add_argument("--x422", action="store_true",
+                   help="生成 4:2:2 试验档 SD 脚本（S9_X422_*.TXT + 互斥合并 S9AUTO_X422.TXT）")
     p.add_argument("--with-autostart", action="store_true", default=True)
     p.add_argument("--no-autostart", dest="with_autostart", action="store_false")
 
