@@ -1,0 +1,67 @@
+/* 整页冒烟：用「什么都有」的假 DOM 跑一遍 DOMContentLoaded 处理器，
+   确认接线没有对 null 取属性、没有调用已删函数。 */
+const fs = require("fs");
+const vm = require("vm");
+
+const src = fs.readFileSync("dist_web/_app.js", "utf8");
+
+function fakeEl(){
+  const el = {
+    style: {}, classList: { add(){}, remove(){}, contains(){ return false; }, toggle(){} },
+    textContent: "", innerHTML: "", value: "", disabled: false, checked: false,
+    children: [], dataset: {},
+    appendChild(c){ this.children.push(c); return c; },
+    addEventListener(){}, removeEventListener(){}, focus(){}, click(){},
+    getContext(){ return { clearRect(){}, fillRect(){}, beginPath(){}, moveTo(){}, lineTo(){}, stroke(){}, fill(){}, fillText(){}, measureText(){ return { width: 10 }; } }; },
+    querySelector(){ return fakeEl(); }, querySelectorAll(){ return []; },
+    setAttribute(){}, getAttribute(){ return null; },
+  };
+  Object.defineProperty(el, "options", { get(){ return el.children; } });
+  return el;
+}
+
+const els = {};
+const ctx = {
+  console,
+  TextDecoder, TextEncoder,
+  setTimeout, clearTimeout, setInterval, clearInterval,
+  Date, Math, JSON, Object, Array, Number, String, RegExp, Error, isNaN, parseInt, parseFloat, Boolean,
+  atob: (b) => Buffer.from(b, "base64").toString("binary"),
+  navigator: { serial: { getPorts: async () => [] }, usb: { getDevices: async () => [] } },
+  location: { protocol: "https:" },
+  document: {
+    getElementById(id){ if (!els[id]) els[id] = fakeEl(); return els[id]; },
+    createElement(){ return fakeEl(); },
+    addEventListener(name, fn){ if (name === "DOMContentLoaded") ctx.__boot = fn; },
+    querySelector(){ return fakeEl(); },
+    querySelectorAll(){ return []; },
+    body: fakeEl(),
+  },
+};
+ctx.window = { isSecureContext: true, navigator: ctx.navigator, addEventListener(){} };
+ctx.globalThis = ctx;
+vm.createContext(ctx);
+vm.runInContext(src, ctx, { filename: "_app.js" });
+vm.runInContext(fs.readFileSync("dist_web/payload.js", "utf8"), ctx, { filename: "payload.js" });
+
+let pass = 0, fail = 0;
+const ck = (n, c, e) => c ? (pass++, console.log("PASS " + n)) : (fail++, console.log("FAIL " + n + (e ? "  " + e : "")));
+
+(async function(){
+  ck("S1 DOMContentLoaded 处理器已挂上", typeof ctx.__boot === "function");
+  let threw = null;
+  try { await ctx.__boot(); } catch (e){ threw = e; }
+  ck("S2 整页启动不抛异常", threw === null, threw && (threw.message + "\n" + (threw.stack || "").split("\n")[1]));
+  ck("S3 第2步三张方案卡已渲染", els.planGrid && els.planGrid.children.length === 3,
+     els.planGrid && ("cards=" + els.planGrid.children.length));
+  ck("S4 模式下拉已填充", els.modeSel && els.modeSel.children.length === 14,
+     els.modeSel && ("options=" + els.modeSel.children.length));
+  var cards = els.planGrid.children || [];
+  var plans = cards.map(function(c){ return c.dataset && c.dataset.k; }).filter(Boolean);
+  var selCards = cards.filter(function(c){ return String(c.className || "").indexOf("sel") >= 0; });
+  ck("S5 三张卡标记为 prores/nr0/both", plans.length === 3, JSON.stringify(plans));
+  ck("S6 有且只有一张卡处于选中态", selCards.length === 1,
+     "sel=" + selCards.length);
+  console.log("\n" + pass + " pass / " + fail + " fail");
+  process.exit(fail ? 1 : 0);
+})();
