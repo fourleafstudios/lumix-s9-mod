@@ -175,7 +175,8 @@ pre.raw{background:#080b11;border:1px solid var(--line);border-radius:9px;paddin
 
 <section class="card">
   <h2><span class="step-num">3</span>原生菜单解锁与 15 档拍摄模式</h2>
-  <p class="hint">全部经串口直连下发（<code>eq</code> 逐条写 DRAM），<strong>不经过 SD 卡、不用 <code>script</code> 命令</strong>，装完不必拔线。写完在机内菜单切一次录制格式或切一次 PAL/NTSC，让 UI 重读菜单表，新档位才会出现。</p>
+  <p class="hint">全部经串口直连下发（<code>eq</code> 逐条写 DRAM），<strong>不经过 SD 卡、不用 <code>script</code> 命令</strong>。装完<strong>必须拔掉 USB 线</strong>——串口连着时相机锁在 PC 连接态，菜单只读，看不到改动。拔线后「录制文件格式」里应当<strong>直接出现 ProRes</strong>（42 档），MOV 录制质量列表最底部应当<strong>直接出现 200M–800M All-Intra</strong>（43 档）；如果没变化，再切一次 PAL/NTSC 或录制格式强制刷新菜单缓存即可（切换是补救，不是必做）。</p>
+  <p class="hint">注意：下面「单档模式」里的 15 档<b>不新增菜单项</b>——它改写的是原厂已有档位的实际输出，机内要先选对应原厂档位（见 docs/03 速查表），再切到另一画质档切回一次，让传感器重读主 LUT 才生效。</p>
   <div class="btn-row">
     <button id="btnDaily" class="primary" disabled>装日常包（ProRes + All-Intra + 0 降噪）</button>
     <button id="btnMenuOnly" disabled>只装菜单表</button>
