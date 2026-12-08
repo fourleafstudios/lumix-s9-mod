@@ -1,0 +1,81 @@
+# Changelog
+
+## [v1.4.0] - 2026-12-08
+
+### 新增「探索版 · 未实测」4:2:2 试验分支（独立目录，不影响已验证链路）
+
+- **新增目录** `experimental_422_untested/`：存放 H.264 10-bit 4:2:2 编码路径的试验补丁，与 `tools/` 并列、互不影响，可整目录删除。
+- **新增引擎** `tools/mlmode_s9_422_exp.py`（副本 `experimental_422_untested/tools/mode422.py`）：复用已验证前 5 层（传感器 LUT / ISP 裁切 / P06 几何 MOVZ / P09 VCL / Live View），Layer 4 换成 H.264 4:2:2 的 `DESC` 单切片几何写入（含 `+0x44` stride），并剥离 HEVC TILE 表族。
+- **10 个试验档**：`x422_cs4k_25p` / `x422_cs4k_240` / `x422_cs4k_83` / `x422_3kog_2880` / `x422_3kog_2976` / `x422_2kog_60p` / `x422_2kog_120p` / `x422_3k_cs_120p` / `x422_24k_og_100p` / `x422_3kog_100p`；离线编译 85–157 qword 全部通过，均可用 `--dry-run` 查看逐条 qword。
+- **真机安装需 `--force`**：不加只打印警告并以退出码 2 结束，防止误装。
+- **README 顶部新增「试验版内容警示」**：明确区分 14 个已验证档与 10 个 `x422_*` 试验档，列出 10 类预期异常（冻帧 / 锁死 / 1–3 秒停录 / 绿边 / 无索引 / 卡速 / 菜单缺失 / 重启循环 / LV 黑屏 / 过热）与万能复原口径（扣电池 5 秒）。
+- **与已验证链路隔离**：试验档不进 `mlmood.py list` 的 14 档清单，不参与 `preflight`。
+
+## [v1.3.0] - 2026-12-08
+
+### SD 卡载荷方案重写：二进制容器 → 文本脚本（真机验证通过）
+
+- **推翻 v1.2.x 的 S9C1 二进制容器方案**。真机 `script A:\S9AUTO.BIN` 输出 `'S9C1\x80\x04' is invalid command.` 等 6 段报错，证实 **`script` 是行导向文本解释器，不是二进制加载器**——1236 B 的 ARM64 载荷被按行切碎逐段查命令表。原判断「fw21-loader 未安装是根因」也不成立：装好引导桩同样救不了，格式本身错了。
+- **新方案**：一个模块 = 一个纯文本 `.TXT`，每行一条 shell 命令（`eq`/`ed`/`echo`）。已验证 `echo MOOD-TEST-BEGIN / eq 11e5b4000 0011223344556677 / dq 11e5b4000 / echo MOOD-TEST-END` 在真机写入并回读正确。
+- **新工具 `tools/mls9txt.py`**（约 470 行，取代 `mls9c1.py`）：`build --preset daily|menu|base --mode <key> --all` / `verify` / `list` / `push --files` / `run --file --wait --check`。`push` 走 XMODEM，`run` 触发后静置再核对。
+- **产物 `dist_txt_card/`**：`S9_0B.TXT` 8 行 208 B、`S9_MENU.TXT` 285 行 8511 B、`S9_NR0.TXT` 30 行 644 B、`S9AUTO.TXT` 325 行 9397 B（合并版）。
+- **真机全量验证通过**：`push` 9397 B -> OK；`run --wait 80` 后 `mlunlock_s9 status` 显示 10 站点全 PATCHED（8 条补丁 + 2 条 reclim 正确保持 STOCK），NR0 四站点抽查命中，菜单表与双指针独立核对一致；`verify` 328 commands 0 BAD。
+- **实测到的三条硬约束**（已写进工具）：`wait` 在脚本解释器里被跳过；`script` 嵌套是异步的（0.6s 返回但子脚本仍在跑）→ 必须 `build_merged` 合并成单文件；对未映射地址 `eq` 会崩 shell 线程并丢失脚本剩余全部行 → `check_writable()` 在生成阶段拦截。
+- **shell 行为台账**：写入约 **151 ms/条（6.6 条/秒）**；路径必须 `A:\` + 反斜杠（`A:/` 报 cannot open）；`ls` 在该 shell 里恒报 `cannot access`，不能用它判断文件存在。
+- **文档**：`docs/06_SD卡载荷使用手册.md` 全量重写（202 行，10 节）为文本脚本方案版；`docs/03` 增加「免串口方案」小节；`docs/04` 增加 SD 卡方案的写入区间表；`docs/05` 修掉遗留的 S9C1 引用。
+
+## [v1.2.1] - 2026-12-08
+
+### 色度采样硬约束标注（4:2:0 专用 / 4:2:2 例外）
+
+- **README 新增「色度采样硬约束」表**：`S2`-`S13` 十二档自定义几何/帧率**只能**选 `10-bit HEVC 4:2:0`（补丁只重写 `DESC`/`TILE` 的 4:2:0 行）；`S0b_native_menu` 的 ProRes 422/HQ 与 200–800M All-Intra **只有 4:2:2**（原厂表内无 4:2:0 ProRes 条目）；`S1_nr0_full` 与采样无关（实测载体即 `h264 / yuv422p10le` 150M）。
+- **docs/03 新增「5. 色度采样硬约束」逐档表**（该选哪条质量条目 / 绝对不要选什么 / 误选现象 / 复原），并在「故障排查」表补一行 `S2`-`S13` 误选 4:2:2 → 取景冻死、按录即锁、黑屏。
+- **docs/04 §四 加范围提示**：`UHD4K_48_50_60P_DESCS` / `FHD_HFR_DESCS` / `OG6K_24_25_30P_DESCS` 只改 4:2:0 行，4:2:2 行保持原厂字节。
+- **manifest 升 v1.2.1**：新增 `chroma_sampling_policy`（`hevc420_only_stages` 12 档 / `chroma_is_422_stages` / `chroma_irrelevant_stages` / `wrong_pick_symptom` / `recovery` / `verify_cmd` / `expected_pix_fmt=yuv420p10le`）。
+- **新增工具**：`tools/analysis/doc_chroma_v121.py`（幂等注入器，二次运行 0 重复）。
+
+## [v1.2.0] - 2026-12-08
+
+### 项目更名与 Plan B 档位注册
+
+- **项目更名**：`lumix-s9-mood` -> `lumix-s9-mod`（目录改名 + 文档/脚本内 13 处引用同步；`mlmood.py preflight` 复验仍 **4/4 PASS**）。
+- **新增档位**：`S13_2kog_60p`（2K Open Gate `1920×1280` @48/50/60p，UHD 路径 2×2 12-bit `drv=0x08`），已注册进总控，可直接 `mlmood.py install S13_2kog_60p --port COM3`；离线编译 **110 qword**（102 固件 + 8 Scratch），与 `S6`/`S7` 同构。
+- **状态口径**：真机 PASS 仍为 **13 档**；`S13_2kog_60p` 记为待实拍，`data/verified_modes_manifest.json` 升 v1.2.0 并新增 `pending_verification_stages`。
+
+## [v1.1.0] - 2026-12-08
+
+### Track E：全画幅 HFR 100/120p 五档落地（推翻 v1.0.0「物理不可行」结论）
+
+- **新增五个通过档位**：`S8_2kog_120p`（1920×1280）、`S9_3k_cs_120p`（2880×1152）、`S10_3k_us_120p`（2880×960）、`S11_24k_og_100p`（2400×1600）、`S12_3kog_100p`（2880×1920，553 MP/s）。
+- **根因复盘**：v1.0.0 判定的「FHD HFR 感光窗口锁死 16:9 / 1080 行」不是物理上限，而是补丁缺口：缺 PAL 100p LUT `slot 50`（`0x11E3CDA28`，原厂 `0x18`）、`calc_crop` 只改部分点位、`drv=0x09` 未写自定义时序（`hmax=448 / vmax=2142 / ws5=60`）。
+- **量化验收**：五档同机位对原厂 6K `P1057891` 配对互比，`k=sx/sy` 全部 `1.0000`；100 帧唯一性 0 复制帧（`P1057884` 的 3 对静帧为高光边缘，非插帧）；接触印相位于 `evidence/2026-12-08_hfr_verify.jpg`。
+- **新增工具**：`tools/analysis/hfr_verify.py`（成片一键验收）与 `tools/analysis/doc_sync_v110.py`（文档同步器，幂等）。
+- **文档同步**：README / docs/01-docs/05 / tools/README 全量升到 13 档 / 5 方向，docs/05 第二节改写为「已推翻 + 根因 + 现存边界」。
+- **排除项**：`P1057883` / `P1057887` / `P1057888` / `P1057889` / `P1057890` 为旧时序中间态片段，永久不入 PASS 证据集。
+
+## [v1.0.0] - 2026-12-08
+
+### 归档里程碑：2026-12-07 ~ 2026-12-08 真机集中验收通过项全量归档
+
+- **Track A · 原生机内菜单解锁 (`S0b_native_menu` / `mlunlock_s9.py`)**
+  - 利用 DC-S9 单一 12B 步长总菜单表 `0x10FA00FB0`（内置 42 档 ProRes 422/HQ），将 142 条原厂行 + 43 条 200–800M 10-bit 4:2:2 All-Intra 扩展至 `0x11E5B4000`（2,240 B），并同步解锁 8 处固件点位（含 P09 Preset4 Bank-7 `0x11F0ED7FC`）。
+  - 真机实测通过：菜单正常出现、试录与回放正常；`P1057845`/`P1057846` 实测 **ProRes 4096×2160 @25p `yuv422p10le` 818.0 Mbps**。
+- **Track B · 真 0% NR & 0% 锐化全链路 v2 (`S1_nr0_full` / `mlnr0_v2.py`)**
+  - 修复旧版漏写 `3DNR_AlphaSel_1 (ALPHASEL=1)` 导致 `ALPHAVAL=0x00FFFFFF` 被硬件忽略的问题，补齐 `pq_3dnr` 权重钳位、`IM_3DNR_Set_Spnr`、R2Y 双路径（tuning + setup）锐化与色度抑制，共 28 条 4 字节指令 / 11 个 ISP 阶段。
+  - 同机位受控 A/B 实测通过（`P1057853` vs `P1057854`，scene diff=3.35，1056 块配对）：时间域噪声中位 `1.276×`、p90 `1.680×`；梯度锐度 `0.914×`、Laplacian p99 `0.812×`。
+- **Track C · 全画幅宽银幕 CinemaScope & XPan (`S2–S5` / `mlmode_s9.py`)**
+  - 补齐 B25 APS-C C4K 硬编码裁切绕过（`0x11CBE9EFC/904`）、全 6 处 P06 几何点、P09 Venus VCL 尺寸分派开关（`0x11EE172AC..42C`）与 2-col/1-col 平衡 CTU 行表，新增串口断线自动重连重试机制（最多 6 次）。
+  - 真机 `ffprobe` 实测通过：
+    - `S2_cs6k_25p` (`P1057855`): `5952×2512 @25p` (2.3699:1, 198.9 Mbps)
+    - `S3_cs4k_25p` (`P1057856`): `4096×1728 @25p` (2.3704:1, 151.8 Mbps，彻底解开历史停录卡死)
+    - `S4_cs4k_240` (`P1057857`): `4096×1728 @50p` (2.3704:1, 196.9 Mbps, 354 MP/s)
+    - `S5_cs4k_83` (`P1057858`): `4096×1536 @50p` (2.6667 = 8:3, 196.4 Mbps)
+- **Track D · 全画幅 3K Open Gate 48/50/60p (`S6–S7` / `mlmode_s9.py`)**
+  - 主传感器 LUT `0x11E3CD960` 槽位 `[33..36, 85..88]` 切至 `drv=0x08`（`3052×2034` 12-bit 2×2 Binning 全幅读出）+ 平衡 CTU 行表。
+  - 真机 `ffprobe` + 锁机位 FOV 实测通过：
+    - `S6_3kog_2880` (`P1057860`): `2880×1920 @50p` (3:2, 196.3 Mbps)
+    - `S7_3kog_2976` (`P1057866` vs `P1057865` 原厂 6K): `2976×1984 @50p` (197.1 Mbps)，**FOV `k=1.010`、匹配分 `0.981`、偏移 `(-0.2%, -0.2%)`**，实证真全幅方形像素 3:2（对照原厂 4K50p 实测 `k=1.490` APS-C 裁切）。
+- **新增项目设施**
+  - 新增统一总控 `tools/mlmood.py`（仅收录 PASS 档位，默认 `--no-lv` 安全开关）与公共固件定位器 `tools/fw_locate.py`。
+  - 归档 6 个本日编写并使用的量化验收脚本至 `tools/analysis/`。
+  - 编写完整技术文档（`docs/01..05`）、机器可读台账（`data/*.json`）与纠偏后的实测记录（`evidence/`）。

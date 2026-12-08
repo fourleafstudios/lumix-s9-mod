@@ -1,0 +1,10 @@
+# 日常真机注入 / 查询 / 复原：零第三方依赖（纯 Python 3.9+ 标准库）。
+
+# 离线反汇编自检（python -X utf8 tools/mlmood.py preflight）：
+capstone>=5.0.0
+
+# 可选：成片量化验收工具（tools/analysis/ 下的 NR/FOV/Affine 脚本，另需系统安装 ffmpeg/ffprobe）：
+# numpy>=1.26.0
+# Pillow>=10.0.0
+# scipy>=1.11.0
+# opencv-python>=4.9.0

@@ -1,0 +1,22 @@
+__pycache__/
+*.py[cod]
+*.pyo
+.DS_Store
+Thumbs.db
+
+# 严禁提交厂商固件镜像与大体积视频素材
+firmware/*.bin
+firmware/*.BIN
+*.MOV
+*.mov
+*.MP4
+*.mp4
+*.DNG
+*.dng
+tmp/
+*.tmp
+
+# 试验分支产物与本地临时
+experimental_422_untested/__pycache__/
+dist_web/node_modules/
+*.log

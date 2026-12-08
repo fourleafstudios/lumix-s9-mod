@@ -1,0 +1,210 @@
+{
+  "reference": {
+    "file": "P1057891.MOV",
+    "codec": "hevc",
+    "pix_fmt": "yuv420p10le",
+    "width": 5952,
+    "height": 3968,
+    "aspect_ratio": 1.5,
+    "sar": "1:1",
+    "fps": "25/1",
+    "avg_fps": "25/1",
+    "nb_frames": 72,
+    "duration_s": 2.88,
+    "bitrate_mbps": 235.0,
+    "size_mb": 83.8,
+    "pixel_rate_mps": 590.4
+  },
+  "clips": [
+    {
+      "label": "S8_2kog_120p",
+      "ffprobe": {
+        "file": "P1057884.MOV",
+        "codec": "hevc",
+        "pix_fmt": "yuv420p10le",
+        "width": 1920,
+        "height": 1280,
+        "aspect_ratio": 1.5,
+        "sar": "1:1",
+        "fps": "100/1",
+        "avg_fps": "100/1",
+        "nb_frames": 672,
+        "duration_s": 6.72,
+        "bitrate_mbps": 65.9,
+        "size_mb": 57.0,
+        "pixel_rate_mps": 245.8
+      },
+      "uniqueness": {
+        "span_frames": 100,
+        "pairs": 99,
+        "mad_mean": 0.8,
+        "mad_min": 0.0,
+        "dupes": 3
+      },
+      "geometry": {
+        "matches": 727,
+        "ratio": 0.92,
+        "inliers": 175,
+        "sx": 1.0191,
+        "sy": 1.0191,
+        "k_sx_over_sy": 1.0,
+        "inlier_ratio": 0.241,
+        "glance": "方形像素/无拉伸",
+        "anchor": "P1057885.MOV",
+        "via_pair": true
+      }
+    },
+    {
+      "label": "S9_3k_cs_120p",
+      "ffprobe": {
+        "file": "P1057885.MOV",
+        "codec": "hevc",
+        "pix_fmt": "yuv420p10le",
+        "width": 2880,
+        "height": 1152,
+        "aspect_ratio": 2.5,
+        "sar": "1:1",
+        "fps": "100/1",
+        "avg_fps": "100/1",
+        "nb_frames": 480,
+        "duration_s": 4.8,
+        "bitrate_mbps": 114.6,
+        "size_mb": 69.3,
+        "pixel_rate_mps": 331.8
+      },
+      "uniqueness": {
+        "span_frames": 100,
+        "pairs": 99,
+        "mad_mean": 1.52,
+        "mad_min": 0.8,
+        "dupes": 0
+      },
+      "geometry": {
+        "matches": 670,
+        "ratio": 0.88,
+        "inliers": 474,
+        "sx": 0.9966,
+        "sy": 0.9966,
+        "k_sx_over_sy": 1.0,
+        "inlier_ratio": 0.707,
+        "glance": "方形像素/无拉伸",
+        "anchor": "P1057886.MOV",
+        "via_pair": true
+      }
+    },
+    {
+      "label": "S10_3k_us_120p",
+      "ffprobe": {
+        "file": "P1057886.MOV",
+        "codec": "hevc",
+        "pix_fmt": "yuv420p10le",
+        "width": 2880,
+        "height": 960,
+        "aspect_ratio": 3.0,
+        "sar": "1:1",
+        "fps": "100/1",
+        "avg_fps": "100/1",
+        "nb_frames": 576,
+        "duration_s": 5.76,
+        "bitrate_mbps": 106.7,
+        "size_mb": 77.2,
+        "pixel_rate_mps": 276.5
+      },
+      "uniqueness": {
+        "span_frames": 100,
+        "pairs": 99,
+        "mad_mean": 1.7,
+        "mad_min": 0.8,
+        "dupes": 0
+      },
+      "geometry": {
+        "matches": 670,
+        "ratio": 0.88,
+        "inliers": 474,
+        "sx": 1.0034,
+        "sy": 1.0034,
+        "k_sx_over_sy": 1.0,
+        "inlier_ratio": 0.707,
+        "glance": "方形像素/无拉伸",
+        "anchor": "P1057885.MOV",
+        "via_pair": true
+      }
+    },
+    {
+      "label": "S11_24k_og_100p",
+      "ffprobe": {
+        "file": "P1057892.MOV",
+        "codec": "hevc",
+        "pix_fmt": "yuv420p10le",
+        "width": 2400,
+        "height": 1600,
+        "aspect_ratio": 1.5,
+        "sar": "1:1",
+        "fps": "100/1",
+        "avg_fps": "100/1",
+        "nb_frames": 1104,
+        "duration_s": 11.04,
+        "bitrate_mbps": 111.1,
+        "size_mb": 151.6,
+        "pixel_rate_mps": 384.0
+      },
+      "uniqueness": {
+        "span_frames": 100,
+        "pairs": 99,
+        "mad_mean": 1.66,
+        "mad_min": 0.97,
+        "dupes": 0
+      },
+      "geometry": {
+        "matches": 861,
+        "ratio": 0.92,
+        "inliers": 405,
+        "sx": 1.0003,
+        "sy": 1.0003,
+        "k_sx_over_sy": 1.0,
+        "inlier_ratio": 0.47,
+        "glance": "方形像素/无拉伸",
+        "anchor": "P1057894.MOV",
+        "via_pair": true
+      }
+    },
+    {
+      "label": "S12_3kog_100p",
+      "ffprobe": {
+        "file": "P1057894.MOV",
+        "codec": "hevc",
+        "pix_fmt": "yuv420p10le",
+        "width": 2880,
+        "height": 1920,
+        "aspect_ratio": 1.5,
+        "sar": "1:1",
+        "fps": "100/1",
+        "avg_fps": "100/1",
+        "nb_frames": 1056,
+        "duration_s": 10.56,
+        "bitrate_mbps": 40.7,
+        "size_mb": 56.5,
+        "pixel_rate_mps": 553.0
+      },
+      "uniqueness": {
+        "span_frames": 100,
+        "pairs": 99,
+        "mad_mean": 1.39,
+        "mad_min": 0.96,
+        "dupes": 0
+      },
+      "geometry": {
+        "matches": 861,
+        "ratio": 0.92,
+        "inliers": 405,
+        "sx": 0.9997,
+        "sy": 0.9997,
+        "k_sx_over_sy": 1.0,
+        "inlier_ratio": 0.47,
+        "glance": "方形像素/无拉伸",
+        "anchor": "P1057892.MOV",
+        "via_pair": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,507 @@
+{
+  "project": "lumix-s9-mod",
+  "version": "1.2.1",
+  "archived_at": "2026-12-08T04:50:00+08:00",
+  "target_device": {
+    "model": "Panasonic LUMIX DC-S9",
+    "model_code": "MC8259",
+    "firmware_version": "0210",
+    "sensor": "Sony IMX410 (24.2MP Full-Frame)",
+    "soc": "Socionext SC2006B / Venus Engine (AArch64)",
+    "persistence": "100% RAM-only (zero Flash/eMMC/EEPROM writes)"
+  },
+  "firmware_fingerprints": {
+    "p05": {
+      "filename": "分区05_主程序_program.bin",
+      "base_va": "0x10F925E00",
+      "size_bytes": 46923776,
+      "md5": "a0f7e22fea6e7ac7aa0fd3cc191fb712"
+    },
+    "p06": {
+      "filename": "分区06_压缩主程序LZ4解压_compress_pr_unpacked.bin",
+      "base_va": "0x11C336000",
+      "size_bytes": 36127440,
+      "md5": "048533a331de577fac2bbc2210198a17"
+    },
+    "p09": {
+      "filename": "分区09_启动后3副本_postboot3_r.bin",
+      "base_va": "0x11ECF6000",
+      "size_bytes": 8257536,
+      "md5": "2a328565b8102ccfefa020e430c4c928"
+    }
+  },
+  "verified_pass_stages": [
+    {
+      "stage_id": "S0b_native_menu",
+      "track": "Track A: Native RTOS Menu Unlock",
+      "tool": "tools/mlunlock_s9.py",
+      "status": "PASS",
+      "summary": "Unlocks 42 native ProRes 422/HQ entries + 43 All-Intra 200-800 Mbps entries + P09 Preset4 Bank-7 4K RAM fix",
+      "evidence_clips": [
+        {
+          "file": "105_PANA/P1057845.MOV",
+          "codec": "prores",
+          "pix_fmt": "yuv422p10le",
+          "width": 4096,
+          "height": 2160,
+          "fps": "25/1",
+          "duration_s": 2.88,
+          "bitrate_mbps": 810.56
+        },
+        {
+          "file": "105_PANA/P1057846.MOV",
+          "codec": "prores",
+          "pix_fmt": "yuv422p10le",
+          "width": 4096,
+          "height": 2160,
+          "fps": "25/1",
+          "duration_s": 3.84,
+          "bitrate_mbps": 817.98
+        }
+      ]
+    },
+    {
+      "stage_id": "S1_nr0_full",
+      "track": "Track B: True 0% NR & 0% Sharpness v2",
+      "tool": "tools/mlnr0_v2.py",
+      "status": "PASS",
+      "summary": "28 single-instruction patches across 11 ISP stages (fixes ALPHASEL=1, adds pq_3dnr, SPNR0/1, dual-path R2Y sharp & chroma)",
+      "trigger_requirement": "Switch Photo Style once (e.g. Standard -> V-Log -> Standard) after installation",
+      "evidence_ab_pair": {
+        "baseline_stock": "105_PANA/P1057853.MOV",
+        "test_patched": "105_PANA/P1057854.MOV",
+        "codec": "h264",
+        "resolution": "3840x2160",
+        "fps": "25/1",
+        "iso": 12800,
+        "scene_rms_diff": 3.35,
+        "paired_static_blocks": 1056,
+        "temporal_noise_ratio_median": 1.276,
+        "temporal_noise_ratio_mean": 1.334,
+        "temporal_noise_ratio_p90": 1.68,
+        "blocks_gt_1_3x_pct": 45.0,
+        "blocks_gt_1_5x_pct": 22.7,
+        "acutance_grad_rms_ratio": 0.914,
+        "laplacian_p99_ratio": 0.812
+      }
+    },
+    {
+      "stage_id": "S2_cs6k_25p",
+      "track": "Track C: 6K CinemaScope",
+      "tool": "tools/mlmode_s9.py",
+      "mode_arg": "cs6k_25p",
+      "flags": [
+        "--no-lv"
+      ],
+      "status": "PASS",
+      "evidence_clips": [
+        {
+          "file": "105_PANA/P1057855.MOV",
+          "codec": "hevc",
+          "pix_fmt": "yuv420p10le",
+          "width": 5952,
+          "height": 2512,
+          "aspect_ratio": 2.3699,
+          "fps": "25/1",
+          "nb_frames": 156,
+          "duration_s": 6.24,
+          "bitrate_mbps": 198.92
+        }
+      ]
+    },
+    {
+      "stage_id": "S3_cs4k_25p",
+      "track": "Track C: 4K CinemaScope 24/25/30p",
+      "tool": "tools/mlmode_s9.py",
+      "mode_arg": "cs4k_25p",
+      "flags": [
+        "--no-lv"
+      ],
+      "status": "PASS",
+      "summary": "Solves historical C4K 25p stop-record freeze via P09 VCL sizing switch + B25 hardcoded C4K crop bypass + HEVC 4:2:0",
+      "evidence_clips": [
+        {
+          "file": "105_PANA/P1057856.MOV",
+          "codec": "hevc",
+          "pix_fmt": "yuv420p10le",
+          "width": 4096,
+          "height": 1728,
+          "aspect_ratio": 2.3704,
+          "fps": "25/1",
+          "nb_frames": 168,
+          "duration_s": 6.72,
+          "bitrate_mbps": 151.79
+        }
+      ]
+    },
+    {
+      "stage_id": "S4_cs4k_240",
+      "track": "Track C: 4K CinemaScope 48/50/60p",
+      "tool": "tools/mlmode_s9.py",
+      "mode_arg": "cs4k_240",
+      "flags": [
+        "--no-lv"
+      ],
+      "sensor_drv": "0x0C (6104x2402 11-bit 1x1 full-width)",
+      "status": "PASS",
+      "evidence_clips": [
+        {
+          "file": "105_PANA/P1057857.MOV",
+          "codec": "hevc",
+          "pix_fmt": "yuv420p10le",
+          "width": 4096,
+          "height": 1728,
+          "aspect_ratio": 2.3704,
+          "fps": "50/1",
+          "nb_frames": 288,
+          "duration_s": 5.76,
+          "bitrate_mbps": 196.93,
+          "pixel_rate_mp_s": 353.89
+        }
+      ]
+    },
+    {
+      "stage_id": "S5_cs4k_83",
+      "track": "Track C: 4K XPan Full-Width 8:3",
+      "tool": "tools/mlmode_s9.py",
+      "mode_arg": "cs4k_83",
+      "flags": [
+        "--no-lv"
+      ],
+      "sensor_drv": "0x0C (6104x2402 11-bit 1x1 full-width)",
+      "status": "PASS",
+      "evidence_clips": [
+        {
+          "file": "105_PANA/P1057858.MOV",
+          "codec": "hevc",
+          "pix_fmt": "yuv420p10le",
+          "width": 4096,
+          "height": 1536,
+          "aspect_ratio": 2.6667,
+          "fps": "50/1",
+          "duration_s": 6.72,
+          "bitrate_mbps": 196.41
+        }
+      ]
+    },
+    {
+      "stage_id": "S6_3kog_2880",
+      "track": "Track D: 3K Open Gate 2880x1920 @48/50/60p",
+      "tool": "tools/mlmode_s9.py",
+      "mode_arg": "3kog_2880",
+      "flags": [
+        "--no-lv"
+      ],
+      "sensor_drv": "0x08 (3052x2034 12-bit 2x2 binning)",
+      "status": "PASS",
+      "evidence_clips": [
+        {
+          "file": "105_PANA/P1057860.MOV",
+          "codec": "hevc",
+          "pix_fmt": "yuv420p10le",
+          "width": 2880,
+          "height": 1920,
+          "aspect_ratio": 1.5,
+          "fps": "50/1",
+          "duration_s": 5.76,
+          "bitrate_mbps": 196.29
+        }
+      ]
+    },
+    {
+      "stage_id": "S7_3kog_2976",
+      "track": "Track D: 3K Open Gate 2976x1984 @48/50/60p (Core Target)",
+      "tool": "tools/mlmode_s9.py",
+      "mode_arg": "3kog_2976",
+      "flags": [
+        "--no-lv"
+      ],
+      "sensor_drv": "0x08 (3052x2034 12-bit 2x2 binning)",
+      "status": "PASS",
+      "evidence_clips": [
+        {
+          "file": "105_PANA/P1057866.MOV",
+          "codec": "hevc",
+          "pix_fmt": "yuv420p10le",
+          "width": 2976,
+          "height": 1984,
+          "aspect_ratio": 1.5,
+          "fps": "50/1",
+          "duration_s": 6.24,
+          "bitrate_mbps": 197.1
+        }
+      ],
+      "locked_tripod_fov_verification": {
+        "reference_6k_stock": "105_PANA/P1057865.MOV",
+        "fov_scale_k": 1.01,
+        "match_score": 0.981,
+        "center_offset_pct": [
+          -0.2,
+          -0.2
+        ],
+        "sift_aspect_sx_sy": 1.0214,
+        "stock_4k50p_control_k": 1.49,
+        "stock_4k50p_control_score": 0.983
+      }
+    },
+    {
+      "stage_id": "S8_2kog_120p",
+      "track": "Track E: Full-Frame HFR 100/120p (2K Open Gate)",
+      "tool": "tools/mlmode_s9.py",
+      "mode_arg": "2kog_120p",
+      "flags": [
+        "--no-lv"
+      ],
+      "sensor_drv": "0x06 (2028x1352 act 2020x1342 11-bit 3x3 binning, slot 50 0x18->0x06)",
+      "crop_wh": [
+        5952,
+        3968
+      ],
+      "pixel_rate_mps": 245.8,
+      "status": "PASS",
+      "evidence_clips": [
+        {
+          "file": "105_PANA/P1057884.MOV",
+          "codec": "hevc",
+          "pix_fmt": "yuv420p10le",
+          "width": 1920,
+          "height": 1280,
+          "aspect_ratio": 1.5,
+          "fps": "100/1",
+          "nb_frames": 672,
+          "duration_s": 6.72,
+          "bitrate_mbps": 71.1
+        }
+      ],
+      "geometry_verification": {
+        "reference_6k_stock": "105_PANA/P1057891.MOV",
+        "clahe_sift_sx_sy": 1.0,
+        "visual_lens_cap": "true circle (正圆)",
+        "frame_uniqueness_100f": "97/99 unique (MAD=0.81)"
+      }
+    },
+    {
+      "stage_id": "S9_3k_cs_120p",
+      "track": "Track E: Full-Frame HFR 100/120p (3K CinemaScope 2.50:1)",
+      "tool": "tools/mlmode_s9.py",
+      "mode_arg": "3k_cs_120p",
+      "flags": [
+        "--no-lv"
+      ],
+      "sensor_drv": "0x17 (3052x1198 act 3032x1176 11-bit 2x2 native 100/119.88p, slot 50 0x18->0x17)",
+      "crop_wh": [
+        5760,
+        2304
+      ],
+      "pixel_rate_mps": 331.8,
+      "status": "PASS",
+      "evidence_clips": [
+        {
+          "file": "105_PANA/P1057885.MOV",
+          "codec": "hevc",
+          "pix_fmt": "yuv420p10le",
+          "width": 2880,
+          "height": 1152,
+          "aspect_ratio": 2.5,
+          "fps": "100/1",
+          "nb_frames": 480,
+          "duration_s": 4.8,
+          "bitrate_mbps": 121.0
+        }
+      ],
+      "geometry_verification": {
+        "reference_6k_stock": "105_PANA/P1057891.MOV",
+        "clahe_sift_sx_sy": 1.0048,
+        "visual_lens_cap": "true circle (正圆)",
+        "frame_uniqueness_100f": "99/99 unique (0 dupes, MAD=1.58)"
+      }
+    },
+    {
+      "stage_id": "S10_3k_us_120p",
+      "track": "Track E: Full-Frame HFR 100/120p (3K UltraScope 3.00:1)",
+      "tool": "tools/mlmode_s9.py",
+      "mode_arg": "3k_us_120p",
+      "flags": [
+        "--no-lv"
+      ],
+      "sensor_drv": "0x17 (3052x1198 act 3032x1176 11-bit 2x2 native 100/119.88p, slot 50 0x18->0x17)",
+      "crop_wh": [
+        5760,
+        1920
+      ],
+      "pixel_rate_mps": 276.5,
+      "status": "PASS",
+      "evidence_clips": [
+        {
+          "file": "105_PANA/P1057886.MOV",
+          "codec": "hevc",
+          "pix_fmt": "yuv420p10le",
+          "width": 2880,
+          "height": 960,
+          "aspect_ratio": 3.0,
+          "fps": "100/1",
+          "nb_frames": 576,
+          "duration_s": 5.76,
+          "bitrate_mbps": 112.5
+        }
+      ],
+      "geometry_verification": {
+        "cross_ref_cs": "105_PANA/P1057885.MOV",
+        "sift_inliers": "180/332",
+        "sift_sx_vs_cs": 1.0059,
+        "visual_lens_cap": "true circle (正圆)",
+        "frame_uniqueness_100f": "99/99 unique (0 dupes, MAD=1.74)"
+      }
+    },
+    {
+      "stage_id": "S11_24k_og_100p",
+      "track": "Track E: Full-Frame HFR 100p (2.4K Open Gate 2x2 Binning)",
+      "tool": "tools/mlmode_s9.py",
+      "mode_arg": "24k_og_100p",
+      "flags": [
+        "--no-lv"
+      ],
+      "sensor_drv": "0x09 (3042x2026 act 3032x2012 11-bit 2x2) + custom timing hmax=448/vmax=2142/ws5=60",
+      "crop_wh": [
+        5952,
+        3968
+      ],
+      "pixel_rate_mps": 384.0,
+      "status": "PASS",
+      "evidence_clips": [
+        {
+          "file": "105_PANA/P1057892.MOV",
+          "codec": "hevc",
+          "pix_fmt": "yuv420p10le",
+          "width": 2400,
+          "height": 1600,
+          "aspect_ratio": 1.5,
+          "fps": "100/1",
+          "nb_frames": 1104,
+          "duration_s": 11.04,
+          "bitrate_mbps": 115.2
+        }
+      ],
+      "geometry_verification": {
+        "reference_6k_stock": "105_PANA/P1057891.MOV",
+        "raw_sift_sx_sy": 0.9996,
+        "clahe_sift_sx_sy": 0.9959,
+        "visual_lens_cap": "true circle (正圆)",
+        "frame_uniqueness_100f": "99/99 unique (0 dupes, MAD=1.63)"
+      }
+    },
+    {
+      "stage_id": "S12_3kog_100p",
+      "track": "Track E: Full-Frame HFR 100p (3K Open Gate 2x2 Flagship)",
+      "tool": "tools/mlmode_s9.py",
+      "mode_arg": "3kog_100p",
+      "flags": [
+        "--no-lv"
+      ],
+      "sensor_drv": "0x09 (3042x2026 act 3032x2012 11-bit 2x2) + custom timing hmax=448/vmax=2142/ws5=60",
+      "crop_wh": [
+        5952,
+        3968
+      ],
+      "pixel_rate_mps": 553.0,
+      "status": "PASS",
+      "evidence_clips": [
+        {
+          "file": "105_PANA/P1057894.MOV",
+          "codec": "hevc",
+          "pix_fmt": "yuv420p10le",
+          "width": 2880,
+          "height": 1920,
+          "aspect_ratio": 1.5,
+          "fps": "100/1",
+          "nb_frames": 1056,
+          "duration_s": 10.56,
+          "bitrate_mbps": 44.9
+        }
+      ],
+      "geometry_verification": {
+        "reference_6k_stock": "105_PANA/P1057891.MOV",
+        "raw_sift_sx_sy": 1.0015,
+        "clahe_sift_sx_sy": 0.9913,
+        "visual_lens_cap": "true circle (正圆)",
+        "frame_uniqueness_100f": "99/99 unique (0 dupes, MAD=1.38)"
+      }
+    }
+  ],
+  "pending_verification_stages": [
+    {
+      "stage_id": "S13_2kog_60p",
+      "track": "Track D: 2K Open Gate 48/50/60p (Plan B)",
+      "tool": "tools/mlmode_s9.py",
+      "mode_arg": "2kog_60p",
+      "flags": [
+        "--no-lv"
+      ],
+      "sensor_drv": "0x08 (3052x2034 12-bit 2x2 binning, UHD path _build_3kog)",
+      "menu": "MOV · 4K (3840x2160) 50p/59.94p/48p 10-bit HEVC 4:2:0",
+      "offline_build": {
+        "total_qwords": 110,
+        "fw_qwords": 102,
+        "scratch_qwords": 8
+      },
+      "status": "PENDING_CAPTURE",
+      "rationale": "Same P06/P09 patch family, same UHD geometry path and sensor driver as S6_3kog_2880 / S7_3kog_2976 (both PASS), and the 25p (S3/S4 family) and 100p (S11/S12 drv=0x09) HFR paths already PASS on hardware; only the 48/50/60p frame readout of this exact 1920x1280 crop awaits a captured clip.",
+      "acceptance_todo": [
+        "install S13_2kog_60p",
+        "capture >=3s clip",
+        "run tools/analysis/hfr_verify.py or mlaffine.py against 6K reference P1057891",
+        "append ffprobe row to evidence"
+      ]
+    }
+  ],
+  "verified_negative_boundaries": [
+    {
+      "item": "Live View hot-write hook (0x11CC5FA70)",
+      "status": "WORKAROUND_NO_LV",
+      "finding": "Hot-writing disp_letterbox_wrapper causes USB-CDC drop/re-enumeration; recording pipeline works 100% cleanly with --no-lv."
+    },
+    {
+      "item": "E-Stabilization during HFR 100/120p modes (S8..S12)",
+      "status": "OPERATIONAL_REQUIREMENT",
+      "finding": "Enabling camera E-Stab branches calc_crop_wh at 0x11CBEA254 -> 0x11CBEA394 to another hardcoded 16:9 crop (4896x2760 / 3264x1840). Keep E-Stab OFF for Track E."
+    },
+    {
+      "item": "[OVERTURNED -> PASS in v1.1.0] 2K/3K Open Gate @ 100/120p (formerly S7b/S7c)",
+      "status": "RESOLVED_IN_V1_1",
+      "finding": "v1.0.0 false-negative was caused by missing PAL FF FHD 100p LUT slot 50 (0x32, stock drv=0x18 6064x1136 1x3) + DC-S9 hardcoded FHD crop exits 0x11CBEA68C/694 & 0x11CBEA654/65C + invalid drv=0x09 synth timing (vmax=2069/ws5=230). All 5 HFR modes (S8..S12, up to 2880x1920@100p 553 MP/s) now hardware-PASS!"
+    },
+    {
+      "item": "Internal ProRes RAW & CDNG (formerly S8/S9 RAW tests)",
+      "status": "INFEASIBLE",
+      "finding": "Despite bIsProResRAW=1, RAW_RCM=300MB, Bank-7, and all 7 gates patched, 4K RAW freezes encoder pipeline on REC; 3K RAW res=23 unreachable in menu; retargeting res_id 11->23 rejected pre-REC by slot<->res_id consistency check; RAW_DNG=0MB."
+    }
+  ],
+  "chroma_sampling_policy": {
+    "updated": "2026-12-08",
+    "rule": "Patch layers rewrite only HEVC 10-bit 4:2:0 LongGOP DESC/TILE rows; the 4:2:2 encoder path keeps stock 3840x2160 configuration.",
+    "hevc420_only_stages": [
+      "S2_cs6k_25p",
+      "S3_cs4k_25p",
+      "S4_cs4k_240",
+      "S5_cs4k_83",
+      "S6_3kog_2880",
+      "S7_3kog_2976",
+      "S8_2kog_120p",
+      "S9_3k_cs_120p",
+      "S10_3k_us_120p",
+      "S11_24k_og_100p",
+      "S12_3kog_100p",
+      "S13_2kog_60p"
+    ],
+    "chroma_irrelevant_stages": [
+      "S1_nr0_full"
+    ],
+    "chroma_is_422_stages": [
+      "S0b_native_menu"
+    ],
+    "wrong_pick_symptom": "live view freeze with level gauge alive / stop-record lock / 1-3s stop",
+    "recovery": "remove battery 5s, then mlmood.py install <stage> --port COM3",
+    "verify_cmd": "ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt -of default=nw=1 CLIP.MOV",
+    "expected_pix_fmt": "yuv420p10le"
+  }
+}

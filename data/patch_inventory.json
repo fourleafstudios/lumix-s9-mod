@@ -1,0 +1,470 @@
+{
+  "firmware_version": "DC-S9 MC8259 FW 0210",
+  "scratch_layout": {
+    "mlprores": {
+      "base": "0x11e5aa400",
+      "end": "0x11e5aa7ff",
+      "purpose": "Legacy ProRes dispatcher + 32B control block"
+    },
+    "mlunlock_s9": {
+      "base": "0x11e5b4000",
+      "end": "0x11e5b5fff",
+      "used_bytes": 2240,
+      "purpose": "Expanded 185-row RTOS menu table (142 stock + 43 All-I)"
+    },
+    "mlmode_s9": {
+      "base": "0x11e5b6000",
+      "end": "0x11e5b6fff",
+      "purpose": "Balanced HEVC CTU col/row arrays"
+    }
+  },
+  "S0b_native_menu": {
+    "scratch_va": "0x11e5b4000",
+    "scratch_bytes": 2240,
+    "all_i_rows_appended": 43,
+    "fw_qwords": [
+      {
+        "name": "prores_sizegate_fmt9",
+        "va": "0x11c99e7d0",
+        "stock": "0x54fffda97100101f",
+        "patch": "0x54fffda97100201f"
+      },
+      {
+        "name": "prores_sizegate_alt",
+        "va": "0x11c99e7f8",
+        "stock": "0x54fffe097100101f",
+        "patch": "0x54fffe097100201f"
+      },
+      {
+        "name": "alli_rate_gate_1",
+        "va": "0x11c99e810",
+        "stock": "0x54fffe28710c7c1f",
+        "patch": "0x54fffe28713ffc1f"
+      },
+      {
+        "name": "alli_rate_gate_2",
+        "va": "0x11c9a06e0",
+        "stock": "0x1a9f97e0710c7c1f",
+        "patch": "0x1a9f97e0713ffc1f"
+      },
+      {
+        "name": "prores_bank7_4k",
+        "va": "0x11f0ed7f8",
+        "stock": "0x1a80002152a81801",
+        "patch": "0xd503201f52a81801"
+      },
+      {
+        "name": "prores_fmt_slot",
+        "va": "0x10f9fef20",
+        "stock": "0x000000000004000b",
+        "patch": "0x0000000000040009"
+      },
+      {
+        "name": "menu_ptr_builder",
+        "va": "0x11c44ba70",
+        "stock": "0x000000010fa00fb0",
+        "patch": "0x000000011e5b4000"
+      },
+      {
+        "name": "menu_ptr_wl",
+        "va": "0x11c93f298",
+        "stock": "0x000000010fa00fb0",
+        "patch": "0x000000011e5b4000"
+      }
+    ]
+  },
+  "S1_nr0_full": {
+    "site_count": 28,
+    "sites": [
+      {
+        "name": "3DNR_AlphaSel_1",
+        "group": "tdnr",
+        "va": "0x11d37ba24",
+        "stock_u32": "0x39400023",
+        "patch_u32": "0x52800023",
+        "stock_asm": "ldrb w3, [x1]",
+        "patch_asm": "mov w3, #1"
+      },
+      {
+        "name": "3DNR_AlphaVal_B1_FF",
+        "group": "tdnr",
+        "va": "0x11d37ba40",
+        "stock_u32": "0x39400423",
+        "patch_u32": "0x52801fe3",
+        "stock_asm": "ldrb w3, [x1, #1]",
+        "patch_asm": "mov w3, #0xff"
+      },
+      {
+        "name": "3DNR_AlphaVal_B2_FF",
+        "group": "tdnr",
+        "va": "0x11d37ba48",
+        "stock_u32": "0x39400823",
+        "patch_u32": "0x52801fe3",
+        "stock_asm": "ldrb w3, [x1, #2]",
+        "patch_asm": "mov w3, #0xff"
+      },
+      {
+        "name": "3DNR_AlphaVal_B3_FF",
+        "group": "tdnr",
+        "va": "0x11d37ba50",
+        "stock_u32": "0x39400c21",
+        "patch_u32": "0x52801fe1",
+        "stock_asm": "ldrb w1, [x1, #3]",
+        "patch_asm": "mov w1, #0xff"
+      },
+      {
+        "name": "3DNR_Weight_Max",
+        "group": "tdnr",
+        "va": "0x11cb58024",
+        "stock_u32": "0x12001c00",
+        "patch_u32": "0x52800000",
+        "stock_asm": "and w0, w0, #0xff",
+        "patch_asm": "mov w0, #0"
+      },
+      {
+        "name": "3DNR_SPNR0_OFF",
+        "group": "tdnr",
+        "va": "0x11d37d110",
+        "stock_u32": "0x39400042",
+        "patch_u32": "0x52800002",
+        "stock_asm": "ldrb w2, [x2]",
+        "patch_asm": "mov w2, #0"
+      },
+      {
+        "name": "3DNR_SPNR1_OFF",
+        "group": "tdnr",
+        "va": "0x11d37d11c",
+        "stock_u32": "0x39400662",
+        "patch_u32": "0x52800002",
+        "stock_asm": "ldrb w2, [x19, #1]",
+        "patch_asm": "mov w2, #0"
+      },
+      {
+        "name": "R2Y_YNR_OFF",
+        "group": "nr2d",
+        "va": "0x11d3d9f18",
+        "stock_u32": "0xb92f0003",
+        "patch_u32": "0xb92f001f",
+        "stock_asm": "str w3, [x0, #0x2f00]",
+        "patch_asm": "str wzr, [x0, #0x2f00]"
+      },
+      {
+        "name": "R2Y_EdgeNR_OFF",
+        "group": "nr2d",
+        "va": "0x11d3da060",
+        "stock_u32": "0x39400023",
+        "patch_u32": "0x52800003",
+        "stock_asm": "ldrb w3, [x1]",
+        "patch_asm": "mov w3, #0"
+      },
+      {
+        "name": "R2Y_HighEdge_Tune",
+        "group": "sharp",
+        "va": "0x11d3da644",
+        "stock_u32": "0x39400026",
+        "patch_u32": "0x52800006",
+        "stock_asm": "ldrb w6, [x1]",
+        "patch_asm": "mov w6, #0"
+      },
+      {
+        "name": "R2Y_MedEdge_Tune",
+        "group": "sharp",
+        "va": "0x11d3dae54",
+        "stock_u32": "0x39400026",
+        "patch_u32": "0x52800006",
+        "stock_asm": "ldrb w6, [x1]",
+        "patch_asm": "mov w6, #0"
+      },
+      {
+        "name": "R2Y_LowEdge_Tune",
+        "group": "sharp",
+        "va": "0x11d3db680",
+        "stock_u32": "0x39400025",
+        "patch_u32": "0x52800005",
+        "stock_asm": "ldrb w5, [x1]",
+        "patch_asm": "mov w5, #0"
+      },
+      {
+        "name": "R2Y_HighEdge_Setup",
+        "group": "sharp",
+        "va": "0x11d3da2bc",
+        "stock_u32": "0x33000222",
+        "patch_u32": "0x121f7842",
+        "stock_asm": "bfxil w2, w17, #0, #1",
+        "patch_asm": "and w2, w2, #0xfffffffe"
+      },
+      {
+        "name": "R2Y_MedEdge_Setup",
+        "group": "sharp",
+        "va": "0x11d3daacc",
+        "stock_u32": "0x33000222",
+        "patch_u32": "0x121f7842",
+        "stock_asm": "bfxil w2, w17, #0, #1",
+        "patch_asm": "and w2, w2, #0xfffffffe"
+      },
+      {
+        "name": "R2Y_LowEdge_Setup",
+        "group": "sharp",
+        "va": "0x11d3db2e8",
+        "stock_u32": "0x33000122",
+        "patch_u32": "0x121f7842",
+        "stock_asm": "bfxil w2, w9, #0, #1",
+        "patch_asm": "and w2, w2, #0xfffffffe"
+      },
+      {
+        "name": "R2Y_EdgeDotNoise_OFF",
+        "group": "sharp",
+        "va": "0x11d3db9e8",
+        "stock_u32": "0xb9310003",
+        "patch_u32": "0xb931001f",
+        "stock_asm": "str w3, [x0, #0x3100]",
+        "patch_asm": "str wzr, [x0, #0x3100]"
+      },
+      {
+        "name": "R2Y_CRefEdgeAdj_OFF",
+        "group": "sharp",
+        "va": "0x11d3dbefc",
+        "stock_u32": "0xb9321402",
+        "patch_u32": "0xb932141f",
+        "stock_asm": "str w2, [x0, #0x3214]",
+        "patch_asm": "str wzr, [x0, #0x3214]"
+      },
+      {
+        "name": "R2Y_SkinLPF_OFF",
+        "group": "chroma",
+        "va": "0x11d3dff74",
+        "stock_u32": "0xb9330002",
+        "patch_u32": "0xb933001f",
+        "stock_asm": "str w2, [x0, #0x3300]",
+        "patch_asm": "str wzr, [x0, #0x3300]"
+      },
+      {
+        "name": "R2Y_ColorNR_OFF",
+        "group": "chroma",
+        "va": "0x11d3dc204",
+        "stock_u32": "0xb9340002",
+        "patch_u32": "0xb934001f",
+        "stock_asm": "str w2, [x0, #0x3400]",
+        "patch_asm": "str wzr, [x0, #0x3400]"
+      },
+      {
+        "name": "R2Y_ChromaSupp_Tune",
+        "group": "chroma",
+        "va": "0x11d3dc6c8",
+        "stock_u32": "0x33000062",
+        "patch_u32": "0xd503201f",
+        "stock_asm": "bfxil w2, w3, #0, #1",
+        "patch_asm": "nop"
+      },
+      {
+        "name": "R2Y_ChromaSupp_Setup",
+        "group": "chroma",
+        "va": "0x11d3dc4bc",
+        "stock_u32": "0x33000047",
+        "patch_u32": "0x121f78e7",
+        "stock_asm": "bfxil w7, w2, #0, #1",
+        "patch_asm": "and w7, w7, #0xfffffffe"
+      },
+      {
+        "name": "CNR_OTF_C_0_OFF",
+        "group": "chroma",
+        "va": "0x11d385228",
+        "stock_u32": "0x33000002",
+        "patch_u32": "0xd503201f",
+        "stock_asm": "bfxil w2, w0, #0, #1",
+        "patch_asm": "nop"
+      },
+      {
+        "name": "CNR_OTF_C_1_OFF",
+        "group": "chroma",
+        "va": "0x11d385244",
+        "stock_u32": "0x33000062",
+        "patch_u32": "0xd503201f",
+        "stock_asm": "bfxil w2, w3, #0, #1",
+        "patch_asm": "nop"
+      },
+      {
+        "name": "CNR_OTF_C_2_OFF",
+        "group": "chroma",
+        "va": "0x11d385254",
+        "stock_u32": "0x33000062",
+        "patch_u32": "0xd503201f",
+        "stock_asm": "bfxil w2, w3, #0, #1",
+        "patch_asm": "nop"
+      },
+      {
+        "name": "CNR_OFL_C_0_OFF",
+        "group": "chroma",
+        "va": "0x11d384e94",
+        "stock_u32": "0x33000003",
+        "patch_u32": "0xd503201f",
+        "stock_asm": "bfxil w3, w0, #0, #1",
+        "patch_asm": "nop"
+      },
+      {
+        "name": "CNR_OFL_C_1_OFF",
+        "group": "chroma",
+        "va": "0x11d384eb8",
+        "stock_u32": "0x33000062",
+        "patch_u32": "0xd503201f",
+        "stock_asm": "bfxil w2, w3, #0, #1",
+        "patch_asm": "nop"
+      },
+      {
+        "name": "CNR_OFL_C_2_OFF",
+        "group": "chroma",
+        "va": "0x11d384ec8",
+        "stock_u32": "0x33000062",
+        "patch_u32": "0xd503201f",
+        "stock_asm": "bfxil w2, w3, #0, #1",
+        "patch_asm": "nop"
+      },
+      {
+        "name": "CNR_OTF_Y_0_OFF",
+        "group": "nr2d",
+        "va": "0x11d385704",
+        "stock_u32": "0x33000062",
+        "patch_u32": "0xd503201f",
+        "stock_asm": "bfxil w2, w3, #0, #1",
+        "patch_asm": "nop"
+      }
+    ]
+  },
+  "S2_to_S7_modes_nolv": {
+    "S2_cs6k_25p": {
+      "mode": "cs6k_25p",
+      "title": "6K CinemaScope 5952x2512 @ 24/25/30p (Full-Frame 2.37:1 + True Live View)",
+      "menu": "MOV · 6K (5952x3968) 25p / 24p / 29.97p 10-bit HEVC 4:2:0",
+      "total_qwords": 31,
+      "fw_qwords": 30,
+      "scratch_qwords": 1,
+      "changed_qwords": 27
+    },
+    "S3_cs4k_25p": {
+      "mode": "cs4k_25p",
+      "title": "4K CinemaScope 2.40:1 / 2.37:1 @ 24/25/30p (3840x1600 UHD & 4096x1728 C4K)",
+      "menu": "MOV · 4K / C4K 25p / 24p / 29.97p 10-bit HEVC 4:2:0",
+      "total_qwords": 173,
+      "fw_qwords": 159,
+      "scratch_qwords": 14,
+      "changed_qwords": 139
+    },
+    "S4_cs4k_240": {
+      "mode": "cs4k_240",
+      "title": "4K CinemaScope 2.40:1 / 2.37:1 @ 48/50/60p (3840x1600 UHD & 4096x1728 C4K, Full-Width)",
+      "menu": "MOV · 4K / C4K 50p / 59.94p / 48p 10-bit HEVC 4:2:0",
+      "total_qwords": 187,
+      "fw_qwords": 173,
+      "scratch_qwords": 14,
+      "changed_qwords": 147
+    },
+    "S5_cs4k_83": {
+      "mode": "cs4k_83",
+      "title": "4K XPan Full-Width 8:3 @ 48/50/60p (3840x1440 UHD & 4096x1536 C4K, 100% Width)",
+      "menu": "MOV · 4K / C4K 50p / 59.94p / 48p 10-bit HEVC 4:2:0",
+      "total_qwords": 187,
+      "fw_qwords": 173,
+      "scratch_qwords": 14,
+      "changed_qwords": 147
+    },
+    "S6_3kog_2880": {
+      "mode": "3kog_2880",
+      "title": "3K Open Gate 2880x1920 @ 48/50/60p (S5II Proven Safe, 2x2 Binning 12-bit)",
+      "menu": "MOV · 4K (3840x2160) 50p / 59.94p / 48p 10-bit HEVC 4:2:0",
+      "total_qwords": 110,
+      "fw_qwords": 102,
+      "scratch_qwords": 8,
+      "changed_qwords": 105
+    },
+    "S7_3kog_2976": {
+      "mode": "3kog_2976",
+      "title": "3K Open Gate 2976x1984 @ 48/50/60p (Exact 6K/2, 2x2 Binning 12-bit)",
+      "menu": "MOV · 4K (3840x2160) 50p / 59.94p / 48p 10-bit HEVC 4:2:0",
+      "total_qwords": 110,
+      "fw_qwords": 102,
+      "scratch_qwords": 8,
+      "changed_qwords": 105
+    }
+  },
+  "S8_to_S12_hfr_modes_nolv": {
+    "S8_2kog_120p": {
+      "mode": "2kog_120p",
+      "title": "2K Open Gate 1920x1280 @ 119.88p & 100.00p (FF 3x3 drv=0x06, FHD hardcoded 6000x3368 fixed!)",
+      "menu": "MOV · FHD 119.88p (0x0177) / 100.00p (0x00FB) 10-bit HEVC 4:2:0 150M",
+      "total_qwords": 69,
+      "fw_qwords": 67,
+      "scratch_qwords": 2,
+      "changed_qwords": 61
+    },
+    "S9_3k_cs_120p": {
+      "mode": "3k_cs_120p",
+      "title": "3K CinemaScope 2880x1152 @ 119.88p & 100.00p (FF 2x2 drv=0x17 native HFR, 5760x2304 2.50:1)",
+      "menu": "MOV · FHD 119.88p (0x0177) / 100.00p (0x00FB) 10-bit HEVC 4:2:0 150M",
+      "total_qwords": 71,
+      "fw_qwords": 69,
+      "scratch_qwords": 2,
+      "changed_qwords": 70
+    },
+    "S10_3k_us_120p": {
+      "mode": "3k_us_120p",
+      "title": "3K UltraScope 2880x960 @ 119.88p & 100.00p (FF 2x2 drv=0x17 native HFR, 5760x1920 3.00:1)",
+      "menu": "MOV · FHD 119.88p (0x0177) / 100.00p (0x00FB) 10-bit HEVC 4:2:0 150M",
+      "total_qwords": 71,
+      "fw_qwords": 69,
+      "scratch_qwords": 2,
+      "changed_qwords": 70
+    },
+    "S11_24k_og_100p": {
+      "mode": "24k_og_100p",
+      "title": "2.4K Open Gate 2400x1600 @ 100.00p (FF 2x2 11-bit drv=0x09, 384 MP/s single-core sweet spot!)",
+      "menu": "MOV · FHD 100.00p (0x00FB) 10-bit HEVC 4:2:0 150M (PAL; 3:2 Open Gate 2x2 binning)",
+      "total_qwords": 78,
+      "fw_qwords": 71,
+      "scratch_qwords": 7,
+      "changed_qwords": 78
+    },
+    "S12_3kog_100p": {
+      "mode": "3kog_100p",
+      "title": "3K Open Gate 2880x1920 @ 100.00p (FF 2x2 11-bit drv=0x09, 553 MP/s, hmax=448/vmax=2142/ws60 VERIFIED!)",
+      "menu": "MOV · FHD 100.00p (0x00FB) 10-bit HEVC 4:2:0 150M (PAL; 3:2 Open Gate 2x2 binning)",
+      "total_qwords": 78,
+      "fw_qwords": 71,
+      "scratch_qwords": 7,
+      "changed_qwords": 78
+    }
+  },
+  "track_e_key_discoveries": {
+    "pal_ff_fhd_100p_lut_slot": {
+      "slot": 50,
+      "hex": "0x32",
+      "va": "0x11E3CDA28",
+      "stock_drv": "0x18",
+      "note": "Missing this slot caused all PAL 100p tests to stay on stock 1x3 6064x1136 and freeze on REC when crop changed"
+    },
+    "calc_crop_wh_hardcoded_fhd": {
+      "main_w_va": "0x11CBEA68C",
+      "main_h_va": "0x11CBEA694",
+      "slot50_w_va": "0x11CBEA654",
+      "slot50_h_va": "0x11CBEA65C",
+      "do_not_patch": [
+        "0x11CBEAB90",
+        "0x11CBEABB0"
+      ],
+      "do_not_patch_reason": "Identity multipliers (*6000/6000, *3368/3368) for Ex-Tele [sp,#0x98]==1; patching them double-shrinks ch and freezes live view"
+    },
+    "drv09_100p_custom_timing": {
+      "timing_row_va": "0x11E3F5910",
+      "scratch_va": "0x11E5B6300",
+      "hmax": 448,
+      "hmax_hex": "0x01C0",
+      "vmax": 2142,
+      "vmax_hex": "0x085E",
+      "ws5": 60,
+      "ws5_hex": "0x003C",
+      "fps": 100.04,
+      "drv09_min_hmax": 350,
+      "drv09_min_vmax": 2068,
+      "blanking_margin_lines": 74
+    }
+  }
+}
