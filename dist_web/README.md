@@ -28,3 +28,5 @@ Chromium 内核：Chrome / Edge / 安卓 Chrome / ChromeOS。Firefox、Safari、
 ## 不要改的常量
 
 `payload.js` 由 `tools/webgen/_emit_payload.py` 生成，里面每个地址与补丁字都来自 `mlprores.py` / `mls9txt.py` 并在构建期逐字节比对过。要改就改 python 再重跑生成器，别手改这个文件。
+
+> 模式总数：15（含 `X422_4K_OG_50p` · 4K Open Gate 变形宽银幕 H.264 10-bit 4:2:2 / 3840×2160@50p，2026-12-09 真机 PASS）。
