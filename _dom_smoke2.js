@@ -62,6 +62,40 @@ const ck = (n, c, e) => c ? (pass++, console.log("PASS " + n)) : (fail++, consol
   ck("S5 三张卡标记为 prores/nr0/both", plans.length === 3, JSON.stringify(plans));
   ck("S6 有且只有一张卡处于选中态", selCards.length === 1,
      "sel=" + selCards.length);
+  const hexq = (lo, hi) => ((BigInt(hi >>> 0) << 32n) | BigInt(lo >>> 0));
+
+  /* ---------- L. 连接后立刻验链路 ---------- */
+  function wireDq(mem){
+    ctx.port = { writable: {}, readable: {} };
+    ctx.swrite = async function (s){
+      var m = /^dq ([0-9a-f]+)\r$/.exec(s);
+      if (!m) return;
+      var a = parseInt(m[1], 16);
+      var v = mem[a] === undefined ? 0n : mem[a];
+      ctx.feedRx(a.toString(16).padStart(16, "0") + ": " + v.toString(16).padStart(16, "0") + " 0000000000000000\r\n>");
+    };
+  }
+  ctx.transportOpen = async function (){ return { name: "webserial", write: async () => {} }; };
+
+  wireDq({ 0x11c44ba70: hexq(0x0FA00FB0, 0) });
+  await els.btnSerialConnect.onclick();
+  ck("L1 连上即报链路正常", String(els.serialMsg.innerHTML).indexOf("相机回话正常") >= 0,
+     String(els.serialMsg.innerHTML).slice(0, 80));
+  ck("L2 显示库存值 0x0fa00fb0", String(els.serialMsg.innerHTML).indexOf("0x0fa00fb0") >= 0);
+  ck("L3 标注尚未打补丁", String(els.serialMsg.innerHTML).indexOf("尚未打补丁") >= 0);
+
+  wireDq({ 0x11c44ba70: hexq(0x1E5B4000, 1) });
+  await els.btnSerialConnect.onclick();
+  ck("L4 已打补丁时标注补丁在位", String(els.serialMsg.innerHTML).indexOf("补丁在位") >= 0,
+     String(els.serialMsg.innerHTML).slice(0, 80));
+
+  ctx.port = { writable: {}, readable: {} };
+  ctx.swrite = async function (){ /* 静默 */ };
+  await els.btnSerialConnect.onclick();
+  ck("L5 不回话时明确报错并给排查步骤", String(els.serialMsg.innerHTML).indexOf("不回话") >= 0 &&
+     String(els.serialMsg.innerHTML).indexOf("dq 0") >= 0,
+     String(els.serialMsg.innerHTML).slice(0, 80));
+
   console.log("\n" + pass + " pass / " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })();

@@ -1018,8 +1018,13 @@ async function verifyByReadback(dev, map, onStep){
    而且与写入同一条链路：真没写进去，dq 必然读回旧值。 */
 var DUMP_RE_SRC = "([0-9A-Fa-f]{16}):\\s*([0-9A-Fa-f]{16})\\s+([0-9A-Fa-f]{16})";
 
+/* 能写就能读：WebSerial 的 port，或安卓那条 WebUSB CDC 兜底通路 */
+function linkReady(){
+  return !!(port && port.writable) || !!(TRANSPORT && TRANSPORT.name === "usb-cdc");
+}
+
 async function dqQword(addr, waitMs){
-  if (!port || !port.writable) throw new Error("串口未打开");
+  if (!linkReady()) throw new Error("串口未打开");
   var base = rxAbs();
   await swrite("dq " + addr.toString(16) + "\r");
   var m = await waitRx(new RegExp(DUMP_RE_SRC), waitMs || 1500, base);
@@ -1152,7 +1157,7 @@ async function runLines(built, label, progBar){
   log.info("开始下发 " + label + "：" + built.writes + " 条写入 / " + built.lines.length + " 行");
   /* 先确认串口有回传再动手：shell 一旦不回话，316 条会在 48 秒里安安静静
      写进虚空，事后只能靠猜。读一次 dq，两次都不回就提前告警。 */
-  if (port && port.writable){
+  if (linkReady()){
     var firstVa = 0, hasVa = false, kk, sl0;
     for (kk = 0; kk < built.lines.length; kk++){
       sl0 = slotOf(built.lines[kk]);
@@ -1193,7 +1198,7 @@ async function runLines(built, label, progBar){
         segDone[mk] = true;
         probeNo++;
         var sv = segFirst[mk];
-        if (sv !== undefined && port && port.writable){
+        if (sv !== undefined && linkReady()){
           var sg = await dqQword(sv, 1500);
           if (!sg){ await sleep(300); sg = await dqQword(sv, 1500); }
           if (!sg){
@@ -1246,7 +1251,7 @@ async function readbackCheck(built){
   if (!keyN) return { skipped: true, reason: "包里没有 eq/ed 写入" };
   /* 串口优先。第 2 步下发时相机必然在 CDC 串口模式（04DA:FFFE），
      那时 USB 厂商接口（04DA:2370）已经不存在，USB 读回根本用不了。 */
-  if (port && port.writable){
+  if (linkReady()){
     var rs = await verifyBySerial(map, function(i, n){
       if (i % 20 === 0) log.info("串口读回 " + i + "/" + n);
     });
@@ -1463,8 +1468,33 @@ document.addEventListener("DOMContentLoaded", function(){
     try {
       var t = await transportOpen();
       setSerialBadge(true);
-      say("serialMsg", "ok", "串口已连接（" + (t.name === "webserial" ? "WebSerial" : "WebUSB CDC-ACM") +
-          "）。选好下方方案后点「安装所选方案」。");
+      say("serialMsg", "info", "串口已连接（" + (t.name === "webserial" ? "WebSerial" : "WebUSB CDC-ACM") +
+          "），正在确认相机是否回话 …");
+      /* 连上就验一次：dq 补丁表首地址，顺便看它现在是库存值还是已改过。
+         这一步能在 1.5 秒内回答「链路到底通不通」，不必等到下发 48 秒后才发现。 */
+      var PTR = 0x11c44ba70, STOCK = 0x0fa00fb0, PATCHED = 0x1e5b4000;
+      var g = null;
+      try { g = await dqQword(PTR, 1500); } catch (e){ log.err("dq 探测出错：" + e.message); }
+      if (!g){
+        await sleep(400);
+        try { g = await dqQword(PTR, 1500); } catch (e){}
+      }
+      if (!g){
+        log.err("相机不回答 dq（0x" + PTR.toString(16) + "）：链路已开但读不到任何值");
+        say("serialMsg", "err",
+            "串口打开了，但相机<b>不回话</b>（<code>dq</code> 无应答）。先别点安装——下发会变盲写。<br />" +
+            "排查顺序：① 确认相机在服务模式（屏幕有「由连接的设备提供 USB 供电」）；" +
+            "② 用任意串口终端 115200 8N1 手打 <code>dq 0</code>，看有没有 <code>地址: 值 值</code> 回一行；" +
+            "③ 若终端也不回，说明是终端层（DTR/驱动/端口选错），不是本页的问题。");
+      } else {
+        var cur = g.lo >>> 0, tag = "未知";
+        if (cur === STOCK) tag = "库存值（尚未打补丁）";
+        else if (cur === PATCHED) tag = "已改成 scratch（补丁在位）";
+        log.ok("链路正常：dq 0x" + PTR.toString(16) + " → 0x" + cur.toString(16).padStart(8, "0") + "（" + tag + "）");
+        say("serialMsg", "ok",
+            "串口已连接，相机回话正常。<br />菜单指针 0x" + PTR.toString(16) + " 当前 = <code>0x" +
+            cur.toString(16).padStart(8, "0") + "</code>（" + tag + "）。选好下方方案后点「安装所选方案」。");
+      }
     } catch (e){ say("serialMsg", "err", e.message); log.err(e.message); }
   };
   $("btnSerialDisconnect").onclick = async function(){
@@ -1539,7 +1569,7 @@ document.addEventListener("DOMContentLoaded", function(){
       var built = buildLines(names);
       var map = foldExpects(built.lines.map(slotOf).filter(Boolean));
       var rows = [];
-      if (!(port && port.writable)){
+      if (!linkReady()){
         say("proMsg", "warn", "要先连接串口（第 2 步「连接相机串口」）才能读回核对。");
         return;
       }
