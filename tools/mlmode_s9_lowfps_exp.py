@@ -97,7 +97,7 @@ def _selftest() -> int:
 
 def _qwords(mode: str, with_lv: bool = False):
     _, p06, _, p09 = M._load_bins()
-    return M._compile_qwords(M.MODES[mode]["build"](with_lv), p06, p09)
+    return M._compile_qwords(MODES[mode]["build"](with_lv), p06, p09)
 
 
 def cmd_install(args) -> int:

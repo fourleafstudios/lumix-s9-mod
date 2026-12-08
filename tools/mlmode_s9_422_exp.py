@@ -61,6 +61,19 @@ STOCK_422_DESC = T422.STOCK_422_SIBLING
 # 全局开关：True = 按 run 全量展开（U1 默认）；False = 只写锚点（旧行为，仅用于 A/B 对照）
 EXPAND_SIBLINGS = True
 
+# 每个档位目标码率（Mbps）——来自菜单条目。DESC 的 +0x2C(bps)/+0x30(kbps)
+# 库存值属 1920x1080 兄弟记录(400M/600M)，对 4:2:2 的 200M/150M 档明显过高，
+# 会导致编码器按 600M 灌流、超出 SD 写速 → 停录卡死 / 文件不落盘。
+MODE_BPS = {
+    "x422_cs4k_25p": 150, "x422_cs4k_240": 200, "x422_cs4k_83": 200,
+    "x422_3kog_2880": 200, "x422_4k_og_50p": 200, "x422_3kog_2976": 200, "x422_2kog_60p": 200,
+    "x422_2kog_120p": 150, "x422_3k_cs_120p": 150, "x422_24k_og_100p": 150,
+    "x422_3kog_100p": 150,
+    "x422_4k_25p": 200, "x422_4k_2997p": 200, "x422_4k_5994p": 200,
+    "x422_c4k_25p": 150, "x422_c4k_50p": 200, "x422_fhd_100p": 150, "x422_fhd_120p": 150,
+}
+_FORCE_BPS = None
+
 # 4:2:2 10-bit 每像素字节数（Y 10bit 4:2:2 = 2 sample/px * 10bit = 2.5 B/px）
 BYTES_PER_PX_422_10B = 2.5
 
@@ -155,6 +168,9 @@ def _desc422_ops(descs: List[Tuple[int, int]], w: int, h: int,
         ])
         if stride is not None:
             out.append(("u32", dva + 0x44, stride, 0))
+        if _FORCE_BPS:
+            out.append(("u32", dva + 0x2C, int(_FORCE_BPS) * 1000000, None))
+            out.append(("u32", dva + 0x30, int(_FORCE_BPS) * 1000, None))
     return out
 
 
@@ -277,11 +293,64 @@ EXPERIMENTAL_MODES = {
                                              720, (8, 3), (8, 3), True, lv),
     },
     # ---- 中优先级：S6 / S7 / S13 ----
+    # ===== Batch A: 标准几何 4:2:2（编码器尺寸全部落在原生 {3840x2160,4096x2160,1920x1080}）=====
+    "x422_4k_25p": {
+        "src": "S6_3kog_2880 (encoder dims stock 3840x2160, UHD25 family)",
+        "title": "[EXP] 4K Open Gate 3840x2160 25p (from 3:2 crop, anamorphic) -> H.264 10-bit 4:2:2 200M",
+        "menu":  "MOV / 4K (3840x2160) 25p 10-bit H.264 4:2:2 200M",
+        "build": lambda lv: _u_build_3kog422(3840, 2160, 1920, 1920, lv, descs=UHD4K_25P_422_DESCS),
+    },
+    "x422_4k_2997p": {
+        "src": "S6_3kog_2880 (NTSC 29.97p, UHD25 family)",
+        "title": "[EXP] 4K Open Gate 3840x2160 29.97p (NTSC, 3:2 crop anamorphic) -> H.264 10-bit 4:2:2 200M",
+        "menu":  "MOV / 4K (3840x2160) 29.97p 10-bit H.264 4:2:2 200M [NTSC]",
+        "build": lambda lv: _u_build_3kog422(3840, 2160, 1920, 1920, lv, descs=UHD4K_2997P_422_DESCS),
+    },
+    "x422_4k_5994p": {
+        "src": "S6_3kog_2880 (NTSC 59.94p, UHD50 family)",
+        "title": "[EXP] 4K Open Gate 3840x2160 59.94p (NTSC, 3:2 crop anamorphic) -> H.264 10-bit 4:2:2 200M",
+        "menu":  "MOV / 4K (3840x2160) 59.94p 10-bit H.264 4:2:2 200M [NTSC]",
+        "build": lambda lv: _u_build_3kog422(3840, 2160, 1920, 1920, lv, descs=UHD4K_5994P_422_DESCS),
+    },
+    "x422_c4k_25p": {
+        "src": "S3_cs4k_25p (DCI 4K native 4096x2160)",
+        "title": "[EXP] C4K 4096x2160 25p -> H.264 10-bit 4:2:2 150M",
+        "menu":  "MOV / C4K (4096x2160) 25p 10-bit H.264 4:2:2 150M",
+        "build": lambda lv: _u_build_cs4k422((5952,3348),(5952,3136),2160,2160,1080,(16,9),(256,135),False,lv),
+    },
+    "x422_c4k_50p": {
+        "src": "S4_cs4k_240 (DCI 4K native 4096x2160)",
+        "title": "[EXP] C4K 4096x2160 50p -> H.264 10-bit 4:2:2 200M",
+        "menu":  "MOV / C4K (4096x2160) 50p 10-bit H.264 4:2:2 200M",
+        "build": lambda lv: _u_build_cs4k422((5952,3348),(5952,3136),2160,2160,1080,(16,9),(256,135),True,lv),
+    },
+    "x422_fhd_100p": {
+        "src": "S9_3k_cs_120p (FHD native 1920x1080)",
+        "title": "[EXP] FHD 1920x1080 100p -> H.264 10-bit 4:2:2 150M",
+        "menu":  "MOV / FHD 100.00p 10-bit H.264 4:2:2 150M",
+        "build": lambda lv: _u_build_fhd_hfr422(
+            1920, 1080, lv, (3840,2160), (16,9), False, True,
+            drv=base.DRV_FHD_HFR_22, timing=None),
+    },
+    "x422_fhd_120p": {
+        "src": "S8_2kog_120p (FHD native 1920x1080)",
+        "title": "[EXP] FHD 1920x1080 119.88p -> H.264 10-bit 4:2:2 150M",
+        "menu":  "MOV / FHD 119.88p 10-bit H.264 4:2:2 150M [NTSC]",
+        "build": lambda lv: _u_build_fhd_hfr422(
+            1920, 1080, lv, (3840,2160), (16,9), False, False,
+            drv=base.DRV_FHD_HFR_22, timing=None),
+    },
     "x422_3kog_2880": {
         "src": "S6_3kog_2880",
         "title": "[EXP] 3K Open Gate 2880x1920 50p -> H.264 10-bit 4:2:2 200M",
         "menu":  "MOV / 4K (3840x2160) 50p 10-bit H.264 4:2:2 200M (探索版，未实测)",
         "build": lambda lv: _u_build_3kog422(2880, 1920, 1440, 1440, lv),
+    },
+    "x422_4k_og_50p": {
+        "src": "S6_3kog_2880 (encoder dims kept stock 3840x2160)",
+        "title": "[EXP] 4K Open Gate 3840x2160 (from 3:2 crop 5952x3968, anamorphic) 50p -> H.264 10-bit 4:2:2 200M",
+        "menu":  "MOV / 4K (3840x2160) 50p 10-bit H.264 4:2:2 200M (探索版，未实测)",
+        "build": lambda lv: _u_build_3kog422(3840, 2160, 1920, 1920, lv),
     },
     "x422_3kog_2976": {
         "src": "S7_3kog_2976",
@@ -373,9 +442,16 @@ def cmd_list(args):
     return 0
 
 
+def _set_bps(mode: str):
+    """按档位设置目标码率覆盖（写入 DESC +0x2C/+0x30）。"""
+    global _FORCE_BPS
+    _FORCE_BPS = MODE_BPS.get(mode)
+
+
 def cmd_install(args):
     _, p06, _, p09 = base._load_bins()
     info = EXPERIMENTAL_MODES[args.mode]
+    _set_bps(args.mode)
     ops = info["build"](args.with_lv)
     qwords = base._compile_qwords(ops, p06, p09)
     if args.dry_run:
@@ -431,6 +507,47 @@ def cmd_install(args):
             pass
 
 
+def cmd_status(args):
+    """对比真机与某 422 档的期望写入：PATCHED / STOCK / OTHER 计数。"""
+    _, p06, _, p09 = base._load_bins()
+    info = EXPERIMENTAL_MODES[args.mode]
+    _set_bps(args.mode)
+    ops = info["build"](False)
+    qwords = base._compile_qwords(ops, p06, p09)
+    c, port = mp._open_console(args.port)
+    try:
+        base._check_camera(c, port)
+        pat = stk = oth = 0
+        mism = []
+        for qva, stock, patch_v, is_scr in qwords:
+            cur = struct.unpack("<Q", mp._dq_bytes(c, qva, 8))[0]
+            if patch_v == stock:
+                if cur == stock:
+                    stk += 1
+                else:
+                    oth += 1
+            elif cur == patch_v:
+                pat += 1
+            elif is_scr and stock == 0 and cur == 0xFFFFFFFFFFFFFFFF:
+                stk += 1
+            elif cur == stock:
+                stk += 1
+            else:
+                oth += 1
+                if len(mism) < 8:
+                    mism.append((qva, cur, patch_v, stock))
+        print("[%s] EXP422 '%s' status: PATCHED %d / STOCK %d / OTHER %d (of %d)"
+              % (port, args.mode, pat, stk, oth, len(qwords)))
+        for qva, cur, pv, sv in mism:
+            print("  OTHER 0x%x live=0x%016x expect_patch=0x%016x stock=0x%016x" % (qva, cur, pv, sv))
+        return 0 if oth == 0 else 1
+    finally:
+        try:
+            c.close()
+        except Exception:
+            pass
+
+
 def cmd_restore(args):
     """把该 422 档位写过的 qword 全部还原为库存值，并清空其 scratch 区。
 
@@ -439,6 +556,7 @@ def cmd_restore(args):
     """
     _, p06, _, p09 = base._load_bins()
     info = EXPERIMENTAL_MODES[args.mode]
+    _set_bps(args.mode)
     ops = info["build"](args.with_lv)
     qwords = base._compile_qwords(ops, p06, p09)
     c, port = mp._open_console(args.port)
@@ -484,6 +602,11 @@ def main():
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--force", action="store_true")
     p.set_defaults(fn=cmd_install)
+    p = sub.add_parser("status")
+    p.add_argument("mode")
+    p.add_argument("--port", default=None)
+    p.add_argument("--with-lv", action="store_true")
+    p.set_defaults(fn=cmd_status)
     p = sub.add_parser("restore")
     p.add_argument("mode")
     p.add_argument("--port", default=None)

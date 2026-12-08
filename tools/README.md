@@ -47,7 +47,11 @@
 | 文件 | 用途 | 状态 |
 |---|---|---|
 | [`mlmode_s9_422_exp.py`](mlmode_s9_422_exp.py) | H.264 10-bit 4:2:2 试验引擎（10 个 `x422_*` 档，复用已验证前 5 层，剥离 HEVC TILE） | ⚠ 探索版 · 未实测，需 `--force` 才能真机安装 |
+| [`s9stock.py`](s9stock.py) | 现场自检 | 全库补丁地址并成 union 表逐条读回比对：`scan` 报漂移、`fix --yes` 写回并复验，`[CLEAN]` 才允许装机。FW 区必须 0 漂移；4KiB scratch 区内 0xFFFFFFFF 视为擦除基线，固件开机自用位漂移属正常 |
+| [`audit_timing.py`](audit_timing.py) | 时序审计 | 装 100p/120p 前静态复核 T1–T6：LUT 五槽同 drv、时序行 (drv,fps×100,ptr) 与菜单一致（120p 绝不能写 10000）、pxclk×1000/(hmax×vmax) 与目标帧率差 ≤0.15、vmax/ws5 必须偶数、drv=0x09 全高 vmax≥2068、时序块 16B 对齐 |
+| [`gen_experiment_log.py`](gen_experiment_log.py) | 文档生成 | 从 `data/verified_modes_manifest.json` 生成 `docs/23_实验记录_成功·失败·挂起.md`（成功 / 失败 / 挂起三段 + 二次开发硬约束）。改了 manifest 必须重跑 |
 | [`_422_tables.py`](_422_tables.py) | **自动生成，勿手改**：由 `_gen_422_tables.py` 从 P06 固件 dump 派生 6 个菜单槽 run（UHD25 8 / UHD50 12 / C4K25 3 / C4K50 12 / FHD100 12 / FHD120 4 = 51 条唯一 DESC）、51 条库存几何快照、DESC→subA 缓冲表映射、4 个 subA 池上界 | 生成物 |
+| [`_archive/patches/`](_archive/patches/) | 归档：33 个开发期 patch/probe 脚本（`_probe_*` / `_recover_422*` / `_gen_422_tables_v2/v3`）。**禁止重跑**——其作用已进正式工具，重跑会在已修文件上二次 patch。详见该目录 README | 历史留档 |
 | [`_gen_422_tables.py`](_gen_422_tables.py) | 上述表的生成器（读 P06 二进制）。重生成必须 `PYTHONIOENCODING=utf-8 python tools/_gen_422_tables.py > tools/_422_tables.py`，否则非 UTF-8 | 取证工具 |
 | [`audit_422.py`](audit_422.py) | 4:2:2 离线审计 **A1–A9**：build/compile、HEVC 区净空、可写区间+EEPROM 禁区、DESC 切片自洽、16 对齐与传感器窗、像素率包络（497.0 MP/s）、同址冲突、**A8 兄弟覆盖率**（整槽必须全改，命中率 100%）、**A9 缓冲容量**（每条 DESC 按自己几何算帧字节 vs 其 subA 池上界） | 离线门（`AUDIT PASS 10 档 / 1 警告`） |
 

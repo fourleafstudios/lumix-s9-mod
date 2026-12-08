@@ -220,10 +220,20 @@ def _mode_table():
 
 
 def mode_qwords(mode_key: str) -> List[Tuple[int, int, int, bool]]:
+    """按 mode 归属引擎编译。
+
+    三个引擎的能力面不同：mlmode_s9 自带 _load_bins/_compile_qwords；
+    mlmode_s9_lowfps_exp 只 re-export MODES（依赖 base 的加载器）；
+    mlmode_s9_hfr_exp 自带完整两份。所以这里取 owner 的实现，缺失时回落 base，
+    保证任何一档都能编译（否则 build --lowfps 会 AttributeError）。
+    """
+    import mlmode_s9
     owner, mode = _mode_table()[mode_key]
-    _p06_path, p06, _p09_path, p09 = owner._load_bins()
+    _load = getattr(owner, "_load_bins", None) or mlmode_s9._load_bins
+    _compile = getattr(owner, "_compile_qwords", None) or mlmode_s9._compile_qwords
+    _p06_path, p06, _p09_path, p09 = _load()
     ops = mode["build"](lv=False)
-    return owner._compile_qwords(ops, p06, p09)
+    return _compile(ops, p06, p09)
 
 
 def mode_qwords_422(mode_key: str) -> List[Tuple[int, int, int, bool]]:

@@ -1,0 +1,1 @@
+Get-CimInstance Win32_LogicalDisk | Select-Object DeviceID,DriveType,VolumeName | Format-Table -AutoSize | Out-String; Write-Output ('H=' + (Test-Path 'H:\')); Write-Output ('F=' + (Test-Path 'F:\'))

@@ -407,6 +407,58 @@ def cmd_verify(args) -> int:
     return 0
 
 
+def _sha256_of(path: Path) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 16), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _fingerprint() -> str:
+    """返回本次运行的脚本版本指纹：可回溯"这批真机数据是哪版代码跑出来的"。
+
+    组成（全部离线可查）：
+      self   —— 本文件 sha256 前 12 位 + mtime(UTC, %Y%m%dT%H%M%SZ) + size
+      engine —— 实际被 plan 引用的三个引擎文件的同格式指纹
+      git    —— 若仓库可用，附 HEAD 短 hash 与工作区是否 dirty
+    形如：self=ab12cd34ef56@20261208T132000Z/26463 engine=mlmode_s9:... git=539c056+clean
+    """
+    import datetime
+
+    def _one(p: Path) -> str:
+        try:
+            st = p.stat()
+            ts = datetime.datetime.utcfromtimestamp(st.st_mtime).strftime("%Y%m%dT%H%M%SZ")
+            return "%s@%s/%d" % (_sha256_of(p)[:12], ts, st.st_size)
+        except Exception as e:  # 文件缺失不应让 plan 崩
+            return "unreadable(%s)" % type(e).__name__
+
+    parts = ["self=" + _one(Path(__file__).resolve())]
+    engines = [HERE / "mlmode_s9.py", HERE / "mls9txt.py"]
+    if mexp is not None:
+        engines.append(Path(mexp.__file__).resolve())
+    eng = []
+    for p in engines:
+        eng.append("%s:%s" % (p.stem, _one(p)))
+    parts.append("engine=" + ",".join(eng))
+
+    try:
+        head = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=str(ROOT),
+            stderr=subprocess.DEVNULL, timeout=5,
+        ).decode("ascii", "replace").strip()
+        dirty = subprocess.check_output(
+            ["git", "status", "--porcelain"], cwd=str(ROOT),
+            stderr=subprocess.DEVNULL, timeout=5,
+        ).decode("utf-8", "replace").strip()
+        parts.append("git=%s+%s" % (head or "?", "dirty" if dirty else "clean"))
+    except Exception:
+        parts.append("git=unavailable")
+    return " ".join(parts)
+
+
 def cmd_plan(_args) -> int:
     print("=== LUMIX DC-S9 HFR 120p/100p 真机实测执行清单（按顺序逐档测试）===")
     print("纪律：每次切档前必须 restore 或真断电扣电池 5 秒；全程关电子防抖(E-Stab OFF)；全程 --no-lv；画质选 HEVC 10-bit 4:2:0 150M。\n")
@@ -464,6 +516,8 @@ def cmd_plan(_args) -> int:
     print("  USB : python -X utf8 tools/mlmode_s9_lowfps_exp.py install 3kog_2880_25p --force --no-lv --port COM3")
     print("  注意: 25p 必须录 >=6 秒（hfr_verify 默认 --span 100 帧）；L3(29.97p) 与 L1(25p) 是同一批 eq，可复用同一 SD 脚本")
     print("  互斥: 低帧档共用 UHD 25p DESC 与 TILE_4K_* 区，每档之间必须 restore 或扣电池 5 秒")
+    # 版本指纹固定放在最后一行：真机日志抄这一行即可回溯脚本版本
+    print("\n[FINGERPRINT] %s" % _fingerprint())
     return 0
 
 
@@ -487,6 +541,8 @@ def cmd_proxy(action: str, args) -> int:
         cmd.append("--no-lv")
     if action == "install" and args.dry_run:
         cmd.append("--dry-run")
+    if action == "install" and getattr(args, "force", False):
+        cmd.append("--force")
     print(f"=== [{bp['id']}] {action.upper()} {bp['mode']} ({bp['track']}) ===")
     print(f"  目的: {bp['role']}")
     print(f"  菜单: {me.MODES[bp['mode']]['menu']}")
@@ -512,6 +568,7 @@ def main() -> int:
         p.add_argument("--no-lv", action="store_false", dest="with_lv", help="禁用 LV 钩子（默认即禁用，兼容参数）")
         if action == "install":
             p.add_argument("--dry-run", action="store_true")
+            p.add_argument("--force", action="store_true", help="透传引擎的 --force 安全门（真机写入必需）")
         p.set_defaults(fn=lambda a, act=action: cmd_proxy(act, a))
 
     args = ap.parse_args()

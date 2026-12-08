@@ -1,5 +1,13 @@
 ## 2026-12-08 · 修复「连接并只读校验」在设备已进串口时报「找不到兼容设备」
 
+## 2026-12-09 · 4:2:2 首个 PASS 归档 + NTSC 3K 高帧判死 + 三段台账
+
+- 新增 PASS：`X422_4K_OG_50p`（4K Open Gate 变形宽银幕 H.264 10-bit 4:2:2，3840×2160 @50p，yuv422p10le，199.5 Mbps，证据 P1057915.MOV）→ 能力表 15 档 / 14 真机 PASS。
+- NTSC 3K 120p 判死：E2/E3/E5/E11 四档（2880×1920 与 2880×1600 @119.88p，合成/原厂/1-col/2-col）分别冻死、花屏、花屏、看门狗复位；结论 119.88p 高度上限 = 半高驱动 drv=0x17 的 1176 行，写入 closed_tracks。
+- 新增工具：mlmode_s9_422_exp.py status（PATCHED/STOCK/OTHER 实读）、tools/gen_experiment_log.py（自动生成文档）。
+- 新增文档：docs/23_实验记录_成功·失败·挂起.md（成功 14 档 / 失败 15 条负向边界 + 3 条关闭轨道 / 挂起候选池）+ 二次开发硬约束 5 条。
+- 表格同步：data/LUMIX_S9_关键能力总表.xlsx、README.md、tools/README.md、experimental_hfr_120p_untested/README_HFR_120P_UNTESTED.md。
+
 **现象**：相机已经通过 `RAM 9340=1` 进入 CDC 串口模式（设备管理器显示 `04DA:FFFE`），
 此时再点第 1 步的「连接并只读校验」，浏览器弹「找不到兼容设备」。
 

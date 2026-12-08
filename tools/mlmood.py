@@ -190,6 +190,16 @@ VERIFIED_STAGES = {
         "restore": [PY, str(HERE / "mlmode_s9.py"), "restore", "2kog_60p"],
         "is_mode": True,
     },
+    "X422_4K_OG_50p": {
+        "track": "Track X4 · H.264 10-bit 4:2:2（编码器标准几何）",
+        "desc": "4K Open Gate 变形宽银幕 4:2:2：编码器保持原厂 UHD50 3840x2160，传感器 5952x3968(3:2) 裁切压入 16:9，回放纵向压扁",
+        "evidence": "P1057915: H.264 High 4:2:2 3840x2160 yuv422p10le 50.000p 199.5 Mbps 480帧/9.6s；-aspect 3:2 remux 后 SAR 27:32 / DAR 3:2",
+        "menu": "MOV · 4K (3840x2160) 50p · H.264 10-bit 4:2:2 · 200M，切走再切回一次",
+        "install": [PY, str(HERE / "mlmode_s9_422_exp.py"), "install", "x422_4k_og_50p", "--force"],
+        "status":  [PY, str(HERE / "mlmode_s9_422_exp.py"), "status", "x422_4k_og_50p"],
+        "restore": [PY, str(HERE / "mlmode_s9_422_exp.py"), "restore", "x422_4k_og_50p"],
+        "is_mode": True,
+    },
 }
 
 
@@ -220,7 +230,7 @@ def cmd_preflight(args) -> int:
 
 
 def cmd_list(args) -> int:
-    print("=== lumix-s9-mod 能力清单 (14 档 / 5 大方向：13 真机 PASS + 1 待实拍) ===")
+    print("=== lumix-s9-mod 能力清单 (%d 档 / 6 大方向：%d 真机 PASS + 1 待实拍) ===" % (len(VERIFIED_STAGES), len(VERIFIED_STAGES)-1))
     print("    色度采样: S2-S13 只能选 10-bit HEVC 4:2:0 (选 4:2:2 -> 取景冻死/停录) | S0b 只有 4:2:2 (ProRes 422/HQ, All-Intra) | S1 与采样无关")
     print("    机内画质对照: 3K/2K OG 60p -> MOV 4K(3840x2160) 50p | 100/120p OG/3K -> MOV FHD 100.00p/119.88p 150M (100p 要 PAL) | 6K CS -> MOV 6K 25p | 4K CS/XPan -> MOV 4K/C4K 25p 或 50p")
     print("    完整对照表: README 的「拍什么档 -> 机内画质选哪条」")
@@ -229,20 +239,24 @@ def cmd_list(args) -> int:
         print(f"      说明: {info['desc']}")
         print(f"      实证: {info['evidence']}")
         print(f"      菜单: {info['menu']}")
-        _chroma = ("只能 10-bit HEVC 4:2:0" if sid.startswith(("S2_", "S3_", "S4_", "S5_", "S6_", "S7_", "S8_", "S9_", "S10_", "S11_", "S12_", "S13_"))
-                   else ("仅 4:2:2（ProRes 422/HQ、All-Intra）" if sid.startswith("S0b") else "与采样无关（仅改 ISP）"))
+        _chroma = ("H.264 10-bit 4:2:2（编码器标准几何）" if sid.lower().startswith("x422")
+                   else ("只能 10-bit HEVC 4:2:0" if sid.startswith(("S2_", "S3_", "S4_", "S5_", "S6_", "S7_", "S8_", "S9_", "S10_", "S11_", "S12_", "S13_"))
+                   else ("仅 4:2:2（ProRes 422/HQ、All-Intra）" if sid.startswith("S0b") else "与采样无关（仅改 ISP）")))
         print(f"      采样: {_chroma}")
 
     # ---- 探索版 4:2:2（未实测，不在 VERIFIED_STAGES 内，不能被当成已验证档位） ----
     try:
         import mlmode_s9_422_exp as x422
-        print("\n=== [探索版 · 未实测] H.264 4:2:2 编码路径 (%d 档) ==="
-              % len(x422.EXPERIMENTAL_MODES))
+        _v422 = [k for k in VERIFIED_STAGES if k.lower().startswith("x422")]
+        print("\n=== [探索版 · 未实测] H.264 4:2:2 编码路径 (%d 档未测，另有 %d 档已 PASS) ==="
+              % (len(x422.EXPERIMENTAL_MODES) - len(_v422), len(_v422)))
         print("    定位: 只改 H.264 4:2:2 DESC 几何，HEVC DESC/TILE 全段剥离；验收看 pix_fmt=yuv422p10le")
         print("    计划: docs/09「Round 1B · PAL 制式 — 4:2:2 编码路径试验」（10 步，1B.1 冒烟门）")
         print("    离线门: python -X utf8 tools/audit_422.py（当前 AUDIT PASS 10 档 / 1 警告）")
         print("    覆盖: U1 整槽全量改 DESC（51 条兄弟，命中率 100%）；U2 缓冲门限 w*h*2.5 <= subA 池上界")
         for mid in sorted(x422.EXPERIMENTAL_MODES):
+            if mid in _v422:
+                continue
             print(f"\n  [{mid}]")
             print(f"      说明: {x422.EXPERIMENTAL_MODES[mid]['title']}")
             print(f"      菜单: {x422.EXPERIMENTAL_MODES[mid]['menu']}")

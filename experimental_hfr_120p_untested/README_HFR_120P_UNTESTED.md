@@ -84,3 +84,17 @@ python -X utf8 tools/analysis/hfr_verify.py --dir H:/DCIM/<目录> --ref P105789
 - 这 10 档 **不要** 再塞回 `tools/mlmode_s9.py` 的 `MODES`，**不要**出现在 `mlmood.py list`，**不要**参与 `preflight`，**不要**进 `payload.js`；
 - 写文档/汇报时一律写「`EXP-E*`（试验/未实测）」，不要写成「S9 支持 3K 120p」；
 - 某档实测通过后，按它正式实现进 `tools/mlmode_s9.py` 并升 `S14+`，本目录只保留「已试过且失败/待试」的历史。
+
+---
+
+## 2026-12-09 · NTSC 3K 高帧实测结论（全部失败，已归档）
+
+- **E2 `3kog_120p_h374`**（2880x1920 @119.83p，374x2142 合成时序）：REC 后画面冻死，看门狗复位 → `FAIL_SENSOR_READOUT_FREEZE`
+- **E3 `3kog_120p_h384`**（2880x1920 @119.847p，384x2086）：取景/起停正常，成片绿红马赛克 → `FAIL_CORRUPT_FRAMES`
+- **E5 `3k169_120p_stock`**（2880x1600，原厂 455x1760 时序，1-col）：同样绿红马赛克 → `FAIL_CORRUPT_FRAMES`
+- **E11 `3k169_120p_2t`**（2880x1600，原厂时序，2-col 1440+1440）：按 REC 机身直接重启 → `FAIL_ENCODER_THROUGHPUT_RESET`
+- **`3kog_120p_clk96_b`**（385x2080）：未测（跳测），挂起为二次开发候选。
+
+**结论**：本机 119.88p 可支撑的读出高度上限 = 半高 HFR 驱动 `drv=0x17` 有效窗 3032x1176；2880x1600 / 2880x1920 全高走 119.88p 四种时序/切片组合全灭。可用 120p 仅 `S8 (1920x1080)` / `S9 (2880x1152 CS)` / `S10`。
+
+完整三段台账（成功/失败/挂起）见 `docs/23_实验记录_成功·失败·挂起.md`；逐档证据与根因在 `data/verified_modes_manifest.json` 的 `verified_negative_boundaries` / `closed_tracks`。

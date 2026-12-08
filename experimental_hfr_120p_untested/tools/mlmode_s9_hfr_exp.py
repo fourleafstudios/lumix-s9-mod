@@ -106,8 +106,23 @@ TIMING_2K100_SYNTH_U32 = [0x00017700, 0x00000000, 0x02C602C6, 0x00000548, 0x0000
 # NOTE (Audit #1): 96/96 stock FW 0210 timing blocks enforce EVEN vmax and EVEN ws5 (Bayer RGGB parity!).
 # 1) drv=0x09 119.834p (V-blank preserved: vmax=2142 [EVEN, exact S12 +74 vs 2068], hmax=374 [+24 vs 350], ws5=60 [EVEN])
 TIMING_3K120_H374_U32  = [0x00017700, 0x00000000, 0x01760176, 0x0000085E, 0x00000000, 0x0000003C, 0, 0, 0, 0]
-# 2) drv=0x09 119.847p (H-blank relaxed: hmax=384 [3x128, +34 vs 350], vmax=2086 [EVEN, +18 vs 2068], ws5=58 [EVEN])
+# E15: 保住水平消隐、只压垂直总行数。440x1820 = 800800 -> 96e6/800800 = 119.8801 fps
+#   hblank = 440*16-5952 = 1088 px (已验证100p是1216) | vblank = 1820*2-3306 = 334 行 (已验证100p是316)
+#   对照 E6 的 374x2142: hblank 只剩 32 px -> 冻机
+TIMING_3K120_H440_U32  = [0x00017700, 0x00000000, 0x01B801B8, 0x0000071C, 0x00000000, 0x0000003E, 0, 0, 0, 0]# 2) drv=0x09 119.847p (H-blank relaxed: hmax=384 [3x128, +34 vs 350], vmax=2086 [EVEN, +18 vs 2068], ws5=58 [EVEN])
 TIMING_3K120_H384_U32  = [0x00017700, 0x00000000, 0x01800180, 0x00000826, 0x00000000, 0x0000003A, 0, 0, 0, 0]
+TIMING_3K120_CLK96B_U32 = [0x00017700, 0x00000000, 0x01810181, 0x00000820, 0x00000000, 0x0000003E, 0, 0, 0, 0]
+TIMING_3K120_CLK96_U32 = [0x00017700, 0x00000000, 0x01900190, 0x000007D2, 0x00000000, 0x0000003E, 0, 0, 0, 0]
+# E18: 3K OG 120p @ 现有时钟 96.0MHz (0x17700)，hmax=400 / vmax=2002。
+#   400*2002 = 800800 -> 96e6/800800 = 119.8801 fps。
+#   水平消隐 400*16-5952 = 448 px（E6 的 374 只有 32 px 才冻机，这里留 14 倍）
+#   垂直消隐 2002*2-3968 = 36 行 —— CMOS 卷帘的 vblank 可以很小，这是本档唯一赌注。
+#   同频另一组平衡解 385x2080（hblank 208 / vblank 192）作为后备。
+TIMING_3K120_CLK115_U32 = [0x0001C200, 0x00000000, 0x01C001C0, 0x00000861, 0x00000000, 0x0000003E, 0, 0, 0, 0]
+# E17: 3K OG 120p。时钟 96.0MHz -> 115.2MHz (0x17700 -> 0x1C200)，hmax 保持已验证的 448，
+#   vmax 2142 -> 2145。448*2145=960960，115200000/960960 = 119.8801 fps。
+#   水平消隐 448*16-5952 = 1216 px、垂直消隐 2145*2-3968 = 322 行 —— 与已验证 100p (1216/316) 同级。
+#   对照：96MHz 下 119.88p 的唯一整数解是 400x2002，垂直消隐只剩 36 行 -> 不可用。
 # 3) drv=0x04 (1x3 6064x1342, min_hmax=350) 119.880p EXACT: hmax=520 (0x208), vmax=1540 (0x604, +182 vs raw_h=1358), ws5=200 (0xC8); preserves stock b1=0xFFFE0000 & w8=0xFFFC0000!
 TIMING_6K120_DRV04_U32 = [0x00017700, 0xFFFE0000, 0x02080208, 0x00000604, 0x00000000, 0x000000C8, 0, 0, 0xFFFC0000, 0]
 # 4) drv=0x0C (1x1 6064x2360, min_hmax=350) 100.000p EXACT: hmax=384 (0x180, +34 vs 350), vmax=2500 (0x9C4, +98 vs raw_h=2402), ws5=160 (0xA0)
@@ -589,6 +604,12 @@ def _build_fhd_hfr_og(drv: int, w: int, h: int, timing_row_va: Optional[int], ti
     # NOTE: NEVER patch 0x11CBEAB90/BB0 (mov w2,#6000 / mov w1,#3368) — those are identity
     # multipliers (*6000/6000 and *3368/3368) applied to ISP_CROP[blk0] when [sp,#0x98]==1!
     cw, ch = crop_wh
+    # 硬门：裁切比例必须与声明的画幅一致，且必须是 4 的倍数（Bayer/缩放器对齐）。
+    # E5(5952x3306 vs 16:9) 与 E11(5952x3312 vs 16:9) 都违反了这一条 —— 这就是它们出噪点的根因之一。
+    _cr = cw / ch
+    _ar = lv_asp[0] / lv_asp[1]
+    assert abs(_cr - _ar) < 0.002, "crop %dx%d (%.4f) 与 lv_asp %d:%d (%.4f) 比例不一致" % (cw, ch, _cr, lv_asp[0], lv_asp[1], _ar)
+    assert cw % 4 == 0 and ch % 4 == 0, "crop %dx%d 必须是 4 的倍数" % (cw, ch)
     ops.extend(_crop_ops(ISP_CROP_GRP1_VAS + ISP_CROP_FF_16_9_VAS + ISP_CROP_3KOG_APSC_VAS, cw, ch))
     ops.extend([
         ("u32", 0x11CBEA68C, _enc_movz(0, cw), 0x5282EE00),  # FHD main crop_w: mov w0, #6000 -> cw
@@ -680,8 +701,83 @@ MODES = {
         "menu":  "MOV · FHD 119.88p (0x0177) 10-bit HEVC 4:2:0 150M (NTSC; E-Stab OFF; --no-lv)",
         "build": lambda lv: _build_fhd_hfr_og(
             DRV_3K_OG_11B, 2880, 1600, None, None, None, lv,
-            crop_wh=(5952, 3312), lv_asp=(16, 9), route_xpan=False,
+            crop_wh=(5952, 3312), lv_asp=(124, 69), route_xpan=False,
             desc_level=52,
+        ),
+    },
+    "3k169_120p_2t": {
+        "title": "[EXP-E11] 3K 16:9 2880x1600 @ 119.88p (drv=0x09 STOCK timing untouched, 2-col 1440+1440 L5.2 200M, 552 MP/s)",
+        "menu":  "MOV · FHD 119.88p (0x0177) 10-bit HEVC 4:2:0 150M (NTSC; E-Stab OFF; --no-lv)",
+        "build": lambda lv: _build_fhd_hfr_og(
+            DRV_3K_OG_11B, 2880, 1600, None, None, None, lv,
+            crop_wh=(5952, 3312), lv_asp=(124, 69), route_xpan=False,
+            desc_level=52, desc_bitrate=(192_000_000, 200_000), tile_2col=(1440, 1440),
+        ),
+    },
+    "3kog_120p_clk96": {
+        "title": "[EXP-E18] 3K OG 2880x1920 @ 119.88p (drv=0x09, 时钟保持 96.0MHz, hmax400/vmax2002, 消隐 448px/36行, 1-col)",
+        "menu":  "MOV · FHD 119.88p (0x0177) 10-bit HEVC 4:2:0 150M (NTSC; E-Stab OFF; --no-lv)",
+        "build": lambda lv: _build_fhd_hfr_og(
+            DRV_3K_OG_11B, 2880, 1920, TIMING_ROW_3K120_VA, SCR_TIM_HFR120_VA, TIMING_3K120_CLK96_U32, lv,
+            crop_wh=(5952, 3968), lv_asp=(3, 2), route_xpan=False,
+            timing_fps=11988, timing_row_exp_drv=0x09, timing_row_exp_fps=11988,
+            timing_row_exp_ptr=0x11E3EC1D8,
+        ),
+    },
+    "3kog_120p_clk96_b": {
+        "title": "[EXP-E19] 3K OG 2880x1920 @ 119.88p (drv=0x09, 96.0MHz, hmax385/vmax2080, 消隐 208px/192行 平衡解, 1-col)",
+        "menu":  "MOV · FHD 119.88p (0x0177) 10-bit HEVC 4:2:0 150M (NTSC; E-Stab OFF; --no-lv)",
+        "build": lambda lv: _build_fhd_hfr_og(
+            DRV_3K_OG_11B, 2880, 1920, TIMING_ROW_3K120_VA, SCR_TIM_HFR120_VA, TIMING_3K120_CLK96B_U32, lv,
+            crop_wh=(5952, 3968), lv_asp=(3, 2), route_xpan=False,
+            timing_fps=11988, timing_row_exp_drv=0x09, timing_row_exp_fps=11988,
+            timing_row_exp_ptr=0x11E3EC1D8,
+        ),
+    },
+    "3kog_120p_clk115": {
+        "title": "[EXP-E17] 3K OG 2880x1920 @ 119.88p (drv=0x09, 时钟 96->115.2MHz, hmax448/vmax2145, 消隐 1216px/322行 与已验证100p同级, 1-col)",
+        "menu":  "MOV · FHD 119.88p (0x0177) 10-bit HEVC 4:2:0 150M (NTSC; E-Stab OFF; --no-lv)",
+        "build": lambda lv: _build_fhd_hfr_og(
+            DRV_3K_OG_11B, 2880, 1920, TIMING_ROW_3K120_VA, SCR_TIM_HFR120_VA, TIMING_3K120_CLK115_U32, lv,
+            crop_wh=(5952, 3968), lv_asp=(3, 2), route_xpan=False,
+            timing_fps=11988, timing_row_exp_drv=0x09, timing_row_exp_fps=11988,
+            timing_row_exp_ptr=0x11E3EC1D8,
+        ),
+    },
+    "3k1620_120p_t440": {
+        "title": "[EXP-E16] 3K 真16:9 2880x1620 @ 119.88p (drv=0x09, crop=5952x3348 比例严格一致, 时序 hmax=440/vmax=1820/ws62, 1-col)",
+        "menu":  "MOV · FHD 119.88p (0x0177) 10-bit HEVC 4:2:0 150M (NTSC; E-Stab OFF; --no-lv)",
+        "build": lambda lv: _build_fhd_hfr_og(
+            DRV_3K_OG_11B, 2880, 1620, TIMING_ROW_3K120_VA, SCR_TIM_HFR120_VA, TIMING_3K120_H440_U32, lv,
+            crop_wh=(5952, 3348), lv_asp=(16, 9), route_xpan=False,
+            timing_fps=11988, timing_row_exp_drv=0x09, timing_row_exp_fps=11988,
+            timing_row_exp_ptr=0x11E3EC1D8,
+        ),
+    },
+    "3k1620_100p_min": {
+        "title": "[EXP-E14] 3K 真16:9 2880x1620 @ 100.00p (已验证100p基底最小增量: 只改 h 1920->1620 + crop 3968->3348 + asp 3:2->16:9, 时序不动)",
+        "menu":  "MOV · FHD 100.00p (0x00FB) 10-bit HEVC 4:2:0 150M (PAL; E-Stab OFF; --no-lv)",
+        "build": lambda lv: _build_fhd_hfr_og(
+            DRV_3K_OG_11B, 2880, 1620, TIMING_ROW_3K100_VA, SCR_TIM_3K100_VA, TIMING_3K100_SYNTH_U32, lv,
+            crop_wh=(5952, 3348), lv_asp=(16, 9), route_xpan=False,
+        ),
+    },
+    "ctl_1080_120p": {
+        "title": "[EXP-C1] FHD 1920x1080 @ 119.88p control (drv=0x09 STOCK geom, 1-col, L5.2 200M) — 验证补丁通路本身是否有毒",
+        "menu":  "MOV · FHD 119.88p (0x0177) 10-bit HEVC 4:2:0 150M (NTSC; E-Stab OFF; --no-lv)",
+        "build": lambda lv: _build_fhd_hfr_og(
+            DRV_3K_OG_11B, 1920, 1080, None, None, None, lv,
+            crop_wh=(5952, 3348), lv_asp=(16, 9), route_xpan=False,
+            desc_level=52, desc_bitrate=(200_000_000, 0), tile_2col=None,
+        ),
+    },
+    "3k169_1728_2t": {
+        "title": "[EXP-E12] 3K 5:3 2880x1728 @ 119.88p (drv=0x09 STOCK timing, 2-col 1440+1440 L5.2 200M, 596 MP/s height probe)",
+        "menu":  "MOV · FHD 119.88p (0x0177) 10-bit HEVC 4:2:0 150M (NTSC; E-Stab OFF; --no-lv)",
+        "build": lambda lv: _build_fhd_hfr_og(
+            DRV_3K_OG_11B, 2880, 1728, None, None, None, lv,
+            crop_wh=(5952, 3572), lv_asp=(5, 3), route_xpan=False,
+            desc_level=52, desc_bitrate=(192_000_000, 200_000), tile_2col=(1440, 1440),
         ),
     },
     "3k169_120p_h374": {
@@ -689,7 +785,7 @@ MODES = {
         "menu":  "MOV · FHD 119.88p (0x0177) 10-bit HEVC 4:2:0 150M (NTSC; E-Stab OFF; --no-lv)",
         "build": lambda lv: _build_fhd_hfr_og(
             DRV_3K_OG_11B, 2880, 1600, TIMING_ROW_3K120_VA, SCR_TIM_HFR120_VA, TIMING_3K120_H374_U32, lv,
-            crop_wh=(5952, 3312), lv_asp=(16, 9), route_xpan=False,
+            crop_wh=(5952, 3312), lv_asp=(124, 69), route_xpan=False,
             timing_fps=11988, timing_row_exp_drv=0x09, timing_row_exp_fps=11988, timing_row_exp_ptr=0x11E3EC1D8,
             desc_level=52,
         ),
@@ -701,6 +797,15 @@ MODES = {
             DRV_6K_1X3_12B, 5952, 1280, None, None, None, lv,
             crop_wh=(5952, 2512), lv_asp=(64, 27), route_xpan=True,
             desc_level=60, desc_bitrate=(192_000_000, 200_000), tile_2col=(2976, 2976),
+        ),
+    },
+    "cs6k_w4608_100p": {
+        "title": "[EXP-E7b] 6K-wide 4608x1280 @ 100.00p (drv=0x18 stock PAL 100p 600x1600, 2-col 2304+2304 L6.0, 589.8 MP/s) - E7 throughput control",
+        "menu":  "MOV · FHD 100.00p (0x00FB) 10-bit HEVC 4:2:0 150M (PAL; E-Stab OFF; --no-lv; 3.60:1 desqueeze)",
+        "build": lambda lv: _build_fhd_hfr_og(
+            DRV_6K_1X3_12B, 4608, 1280, None, None, None, lv,
+            crop_wh=(5760, 1600), lv_asp=(18, 5), route_xpan=True,
+            desc_level=60, desc_bitrate=(192_000_000, 200_000), tile_2col=(2304, 2304),
         ),
     },
     "cs6k_120p_04": {
@@ -728,7 +833,7 @@ MODES = {
         "menu":  "MOV · FHD 100.00p (0x00FB) 10-bit HEVC 4:2:0 150M (PAL; E-Stab OFF; --no-lv; native 1x1 3.32:1)",
         "build": lambda lv: _build_fhd_hfr_og(
             DRV_6K_SCOPE_11B, 5952, 1792, TIMING_ROW_EXP1_VA, SCR_TIM_HFR120_VA, TIMING_6K100_DRV0C_U32, lv,
-            crop_wh=(5952, 1792), lv_asp=(64, 27), route_xpan=True,
+            crop_wh=(5952, 1792), lv_asp=(93, 28), route_xpan=True,
             timing_fps=10000, timing_row_exp_drv=0x02, timing_row_exp_fps=4795, timing_row_exp_ptr=0x11E3EB8A0,
             desc_level=60, desc_bitrate=(192_000_000, 200_000), tile_2col=(2976, 2976),
         ),
@@ -820,6 +925,22 @@ def _check_camera(c, port):
         raise RuntimeError(f"Camera identity check failed on {port}: {ver!r}")
 
 
+def _open_console_wait(port: str, wait_s: int = 30):
+    """等 USB-CDC 重新枚举后再连（docs/05 §一：掉线后 1-2 秒重枚举，这里放宽到 wait_s 秒）。"""
+    import time as _t
+    end = _t.time() + wait_s
+    last = None
+    while True:
+        try:
+            return mp._open_console(port)
+        except Exception as e:
+            last = e
+            print("  [WAIT] %s 尚未就绪(%s), 等待重新枚举…" % (port, type(e).__name__))
+        if _t.time() >= end:
+            raise OSError("等待 %ds 后仍无法打开 %s: %s" % (wait_s, port, last))
+        _t.sleep(1.0)
+
+
 def cmd_install(args):
     _, p06, _, p09 = _load_bins()
     info = MODES[args.mode]
@@ -832,7 +953,7 @@ def cmd_install(args):
             print(f"  [{tag}] 0x{qva:x}: 0x{stk:016x} -> 0x{pat:016x}")
         return 0
 
-    c, port = mp._open_console(args.port)
+    c, port = _open_console_wait(args.port)
     try:
         _check_camera(c, port)
         # Strict preflight on non-scratch FW qwords
@@ -905,7 +1026,7 @@ def cmd_status(args):
     _, p06, _, p09 = _load_bins()
     ops = MODES[args.mode]["build"](not args.no_lv)
     qwords = _compile_qwords(ops, p06, p09)
-    c, port = mp._open_console(args.port)
+    c, port = _open_console_wait(args.port)
     try:
         _check_camera(c, port)
         n_pat = n_stk = n_oth = 0
@@ -925,7 +1046,7 @@ def cmd_restore(args):
     ops = MODES[args.mode]["build"](True)
     qwords = _compile_qwords(ops, p06, p09)
     # Restore FW pointers FIRST (reversed order), then zero scratch
-    c, port = mp._open_console(args.port)
+    c, port = _open_console_wait(args.port)
     try:
         _check_camera(c, port)
         restored = 0

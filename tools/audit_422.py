@@ -43,12 +43,20 @@ FPS = {
     "x422_3kog_2880": 50.0,  "x422_3kog_2976": 50.0, "x422_2kog_60p": 50.0,
     "x422_2kog_120p": 100.0, "x422_3k_cs_120p": 100.0,
     "x422_24k_og_100p": 100.0, "x422_3kog_100p": 100.0,
+    "x422_4k_25p": 25.0, "x422_4k_2997p": 29.97, "x422_4k_5994p": 59.94,
+    "x422_4k_og_50p": 50.0,
+    "x422_c4k_25p": 25.0, "x422_c4k_50p": 50.0,
+    "x422_fhd_100p": 100.0, "x422_fhd_120p": 119.88,
 }
 OUT_WH = {
     "x422_cs4k_25p": (3840, 1600), "x422_cs4k_240": (3840, 1600), "x422_cs4k_83": (3840, 1440),
     "x422_3kog_2880": (2880, 1920), "x422_3kog_2976": (2976, 1984), "x422_2kog_60p": (1920, 1280),
     "x422_2kog_120p": (1920, 1280), "x422_3k_cs_120p": (2880, 1152),
     "x422_24k_og_100p": (2400, 1600), "x422_3kog_100p": (2880, 1920),
+    "x422_4k_25p": (3840, 2160), "x422_4k_2997p": (3840, 2160), "x422_4k_5994p": (3840, 2160),
+    "x422_4k_og_50p": (3840, 2160),
+    "x422_c4k_25p": (4096, 2160), "x422_c4k_50p": (4096, 2160),
+    "x422_fhd_100p": (1920, 1080), "x422_fhd_120p": (1920, 1080),
 }
 # DESC 家族宽度：UHD 分支恒 3840，C4K 分支恒 4096，FHD HFR 分支自由（自定义宽即试验本体）
 # 【U1】从 _422_tables 全量派生（51 条兄弟 DESC），不再手写 8 条锚点。
@@ -62,6 +70,10 @@ CROP_WH = {
     "x422_3kog_2880": (5952, 3968), "x422_3kog_2976": (5952, 3968), "x422_2kog_60p": (5952, 3968),
     "x422_2kog_120p": (5952, 3968), "x422_3k_cs_120p": (5760, 2304),
     "x422_24k_og_100p": (5952, 3968), "x422_3kog_100p": (5952, 3968),
+    "x422_4k_25p": (5952, 3968), "x422_4k_2997p": (5952, 3968), "x422_4k_5994p": (5952, 3968),
+    "x422_4k_og_50p": (5952, 3968),
+    "x422_c4k_25p": (5952, 3348), "x422_c4k_50p": (5952, 3348),
+    "x422_fhd_100p": (3840, 2160), "x422_fhd_120p": (3840, 2160),
 }
 
 fails = []
@@ -139,7 +151,7 @@ def main():
                 continue
             # cs4k 走"守住原生分支宽度"（UHD=3840 / C4K=4096，不污染兄弟档）；
             # og/fhd 走"把入口 DESC 重定向到本项目几何"（desc 宽必须 == 输出宽）。
-            strict = k.startswith("x422_cs4k")
+            strict = k.startswith("x422_cs4k") or k.startswith("x422_c4k")
             want_w = DESC_FAMILY_W.get(dva)
             if strict and want_w is not None:
                 allowed = {want_w}          # cs4k：守住原生分支宽度，不污染兄弟档
@@ -152,13 +164,14 @@ def main():
             if s0 + (s1 or 0) != mh:
                 fail("A4", "%s DESC 0x%09X 切片不自洽: s0=%d s1=%s 应合 %d（h=%d）"
                      % (k, dva, s0, s1, mh, dh))
-            if dw % 16 or dh % 16:
+            # 1080 不是 16 的倍数（MB 对齐按 ceil 到 1088 处理），库存 H.264 FHD 记录本身就是 1080。
+            if dw % 16 or (dh % 16 and dh != 1080):
                 fail("A4", "%s DESC 0x%09X 非 16 对齐: %dx%d" % (k, dva, dw, dh))
             if 0x44 in vals:
                 warn("A4", "%s DESC 0x%09X 写了 stride（库存恒 0，属未验证写）" % (k, dva))
 
         # ---- A5: 宽高/裁切 ----
-        if w % 16 or h % 16:
+        if w % 16 or (h % 16 and h != 1080):
             fail("A5", "%s 输出 %dx%d 非 16 对齐" % (k, w, h))
         if w % 2 or h % 2:
             fail("A5", "%s 输出 %dx%d 含奇数边" % (k, w, h))
@@ -186,15 +199,19 @@ def main():
                  % (k, len(drv_vals), sorted("0x%02X" % v for v in drv_vals)))
         else:
             drv = drv_vals.pop()
+        # 半高读出驱动：输出不得超过其物理读出窗（0x17 只有 1176 行，3:2 全高必越界）。
+        # 全幅驱动 (0x08/0x09/0x0C) 是 2x2/1x1 抽采样后再上采样，输出可大于读出窗，不做 A10。
+        HALF_HEIGHT_DRV = {0x06: (2020, 1352), 0x17: (3032, 1176)}
         if drv is None:
             pass
-        elif drv not in DRV_ACTIVE:
-            warn("A10", "%s drv=0x%02X 有效窗未收录，跳过驱动窗校验" % (k, drv))
-        else:
-            aw, ah = DRV_ACTIVE[drv]
+        elif drv in HALF_HEIGHT_DRV:
+            aw, ah = HALF_HEIGHT_DRV[drv]
             if w > aw or h > ah:
-                fail("A10", "%s drv=0x%02X 有效窗 %dx%d 装不下输出 %dx%d（垂直越界 %d 行）"
+                fail("A10", "%s drv=0x%02X 读出窗 %dx%d 装不下输出 %dx%d（垂直越界 %d 行）"
                      % (k, drv, aw, ah, w, h, max(0, h - ah)))
+        # 输出不得超过传感器裁切窗（无法凭空造像素）
+        if w > cw or h > ch:
+            fail("A10", "%s 输出 %dx%d 大于裁切窗 %dx%d" % (k, w, h, cw, ch))
 
         # ---- A6: 像素率包络 ----
         mps = w * h * FPS[k] / 1e6

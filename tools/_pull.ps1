@@ -1,0 +1,1 @@
+$f = Get-ChildItem 'H:\DCIM' -Recurse -Filter *.MOV -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 5; $f | Select-Object FullName,Length,LastWriteTime | Format-List | Out-String; if($f){ Copy-Item $f[0].FullName 'D:\DSH\work\lumix-s9-mod\data\pull\' -Force; Write-Output ('COPIED ' + $f[0].Name) }

@@ -1,0 +1,1 @@
+$f = Get-ChildItem 'H:\DCIM' -Recurse -Filter *.MOV -ErrorAction SilentlyContinue | Where-Object {$_.LastWriteTime -gt (Get-Date).AddHours(-2)} | Sort-Object LastWriteTime; $f | Select-Object Name,LastWriteTime | Format-Table -AutoSize | Out-String; foreach($x in $f){ Copy-Item $x.FullName 'D:\DSH\work\lumix-s9-mod\data\pull\' -Force }

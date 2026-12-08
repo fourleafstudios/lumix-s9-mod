@@ -428,6 +428,33 @@
         "visual_lens_cap": "true circle (正圆)",
         "frame_uniqueness_100f": "99/99 unique (0 dupes, MAD=1.38)"
       }
+    },
+    {
+      "stage_id": "X422_4K_OG_50p",
+      "track": "Track X4: H.264 10-bit 4:2:2 (encoder-standard geometry)",
+      "tool": "tools/mlmode_s9_422_exp.py",
+      "status": "PASS",
+      "summary": "4K Open Gate anamorphic 4:2:2: encoder kept at stock UHD50 geometry 3840x2160, sensor crop 5952x3968 (3:2) squeezed into 16:9. 114 qword install; records cleanly, stops cleanly, file lands on card.",
+      "mode_arg": "x422_4k_og_50p",
+      "menu": "MOV / 4K 50p / H.264 10-bit 4:2:2 / 200M",
+      "evidence_clips": [
+        {
+          "file": "105_PANA/P1057915.MOV",
+          "codec": "h264",
+          "profile": "High 4:2:2",
+          "width": 3840,
+          "height": 2160,
+          "pix_fmt": "yuv422p10le",
+          "avg_frame_rate": "50/1",
+          "bit_rate": 199507046,
+          "nb_frames": 480,
+          "duration": 9.6,
+          "sar": "1:1 (ungraded) / 27:32 after -aspect 3:2 remux",
+          "dar": "16:9 raw, 3:2 after remux"
+        }
+      ],
+      "notes": "Display aspect is 16:9 square-pixel because H.264 encoder does not emit pasp for custom crop; lossless remux with -c copy -aspect 3:2 sets SAR 27:32 / DAR 3:2 with zero re-encode. In-camera SAR not yet exposed.",
+      "verified_at": "2026-12-09T01:14:17"
     }
   ],
   "pending_verification_stages": [
@@ -476,6 +503,97 @@
       "item": "Internal ProRes RAW & CDNG (formerly S8/S9 RAW tests)",
       "status": "INFEASIBLE",
       "finding": "Despite bIsProResRAW=1, RAW_RCM=300MB, Bank-7, and all 7 gates patched, 4K RAW freezes encoder pipeline on REC; 3K RAW res=23 unreachable in menu; retargeting res_id 11->23 rejected pre-REC by slot<->res_id consistency check; RAW_DNG=0MB."
+    },
+    {
+      "item": "6K CinemaScope 1x1 (drv=0x0C) @ 100.00p — cs6k_100p_0c",
+      "status": "FAIL_SENSOR_READOUT_LIMIT",
+      "date": "2026-12-08",
+      "finding": "Live view renders correctly and the level indicator keeps moving, but pressing REC freezes the picture immediately. drv=0x0C is the 6104x2402 11-bit 1x1 readout whose stock timing tops out at 47.95-59.94p; the synthesized 384x2500 block asks for 100.000p = 1.67x the proven 1x1 line rate (6064x2360x100 = 1431 MP/s raw vs 858 MP/s at 59.94p). The sensor never delivers frames, so the encoder stalls on init while the UI thread stays alive.",
+      "pipeline": "drv=0x0C, pxclk=96000 kHz, hmax=384, vmax=2500, ws5=160, block@0x11E5B6380, row@0x11E3F5920 fps=10000, 2-col 2976+2976, 5952x1792",
+      "correction": "The earlier note 'drv=0x0C physical limit ~111p' was wrong; the real 1x1 ceiling is 59.94p. 6K 100p must ride a binned/skipped readout (drv=0x18, cs6k_100p_stock18) instead of 1x1.",
+      "recovery": "Power cycle (battery out 5 s). RAM-only, nothing persisted."
+    },
+    {
+      "item": "6K Wide 5952x1280 @ 100.00p 2-col HEVC (drv=0x18) — cs6k_100p_stock18 / E7",
+      "status": "FAIL_ENCODER_THROUGHPUT_RESET",
+      "date": "2026-12-08",
+      "finding": "Live view OK, but pressing REC hard-resets the camera (watchdog reboot) instead of a soft freeze. Sensor side is stock (drv=0x18, hmax=600/vmax=1600 = exact 100.000p, no timing write). DESC config is all stock-derived and valid: level 6.0, 192M/200M, 2-col tiles 2976+2976 (stock 6K tiles at 0x11D631584 are also 2976+2976, so tile alignment is native). The load is the problem: 5952x1280x100 = 761.9 MP/s, which is 1.075x the highest rate this encoder is proven at in-camera (native 6K OG 5952x3968@30p = 708.5 MP/s) and 1.38x the highest verified patched rate (S12 3kog_100p 2880x1920@100p = 553 MP/s). Over-running the HEVC encoder triggers a driver watchdog reset.",
+      "implication": "Track X3 (5952-wide) at >=100p is encoder-throughput blocked, not geometry or timing blocked. 6K-wide 120p (914 MP/s) and 6K-wide 100p (762 MP/s) both exceed the ~708 MP/s proven ceiling. The practical 6K-wide ceiling is <=59.94p.",
+      "control_experiment": "cs6k_w4608_100p (E7b): 4608x1280 @ 100.00p, 589.8 MP/s, identical stock 100p timing, only width/tile/crop reduced (2-col 2304+2304, square 1.25x downscale). Records => confirms throughput ceiling around ~600-700 MP/s; also resets => geometry/level fault elsewhere.",
+      "recovery": "Power cycle (battery out 5 s). RAM-only, nothing persisted."
+    },
+    {
+      "item": "6K-wide 4608x1280 @ 100.00p 2-col HEVC (drv=0x18) — cs6k_w4608_100p / E7b",
+      "status": "FAIL_CROP_SCALE_PATH_FREEZE",
+      "date": "2026-12-08",
+      "finding": "REC freezes the picture while the UI stays alive (same signature as E10), i.e. the encoder never receives frames. Load was only 589.8 MP/s, well under the 708 MP/s proven ceiling, so this is NOT a throughput failure - it is the ISP crop/scale path rejecting the 4608-wide / crop 5760x1600 request for drv=0x18. Note the confounder: 4608 is not a native encode width and crop 5760x1600 is far from the 6000x3368 canvas the calc_crop_wh exits (0x11CBE9F20) are hardcoded around.",
+      "paired_finding": "Together with E7 (5952x1280@100p, 761.9 MP/s -> watchdog REBOOT), the two failure modes are different: REBOOT at 762 MP/s = encoder overrun; FREEZE at 590 MP/s = crop/scale path invalid. So Track X3 fails on two independent axes, not one.",
+      "next": "Offline analysis of calc_crop_wh (0x11CBE9F20) valid-crop windows for drv=0x18 before any further camera attempt. Do not burn more boots on blind geometry guesses.",
+      "recovery": "Power cycle (battery out 5 s). RAM-only."
+    },
+    {
+      "item": "Low-fps downgrade probe: 3K Open Gate 25p via 50p mode DESC-family swap — 3kog_2880_25p / 2kog_60p_25p / 3kog_2880_29p",
+      "status": "FAIL_LUT_SLOT_25P_NOT_MAPPED",
+      "date": "2026-12-09",
+      "evidence": "装 3kog_2880_25p（--no-lv，LUT 槽 33-36/85-88 0x0E->0x08，DESC 换 UHD4K_24_25_30P_DESCS）后，菜单切 4K 25p：取景窗内圆形物体不变形（保持正圆）。判据：真 3:2 OG 在 16:9 取景窗中必被纵向压扁（圆->椭圆）；圆保持正圆 = 取景为原生 16:9 裁切 = 25p 未走进 2x2 3:2 读出。",
+      "conclusion": "「已验证 50p 档只换 DESC 家族即可降 25p」的便宜假设不成立。4K 25p 菜单槽的读出路径与 48/50/60p 不同族，仅改 DESC+同一批 LUT 槽不足。要 25p OG 必须像 100p 档那样单独补 LUT 槽映射 + 裁切 + 时序，等同新建一档，非免费降帧。",
+      "scope": "L1 3kog_2880_25p 已实测；L2 2kog_60p_25p / L3 3kog_2880_29p 同族（同 4K 25p 菜单槽 + 同 UHD4K_24_25_30P_DESCS）未重复上机，按同因判死。",
+      "recovery": "s9stock fix 或扣电池 5 秒复原（100% RAM-only）。"
+    },
+    {
+      "item": "4:2:2 H.264 smoke gate x422_3kog_2880 (2880x1920@50p, H.264 10-bit 4:2:2 200M)",
+      "status": "FAIL_REC_STOP_HANG_PERSISTS",
+      "date": "2026-12-09",
+      "evidence": "用户实测：取景与录制画面全部正常（无冻结/绿边/变形），但按停止键无法正常停止录制，需断电。即 4:2:2 数据通路产出正常画面，故障在停录/收尾(EOB/flush)环节。 复测：已把 DESC +0x2C/+0x30 从库存 600M 改为菜单 200M 后重装(114 qword)，仍无法停止录制 → 排除单一码率过高。",
+      "hypotheses": [
+        "H.264 编码器被喂入其不支持的几何(2880x1920)/配置：本套 422 补丁实际只改几何+指向 H.264 DESC 家族，从未改动色度格式字段，「4:2:2」目前仅是命名，真正变量是 '换 H.264 编码器 + 自定义几何'。",
+        "H.264 level 天花板：2880x1920@50 = 1,080,000 MB/s > L5.1 的 983,040，需 L5.2。",
+        "该机身原厂可能根本不提供 H.264 10-bit 4:2:2 录制档，编码器核初始化失败 → 收尾永不完成。"
+      ],
+      "next": "停机分析：读原厂菜单矩阵确认 H.264 支持的色度/最高档；若原厂无 4:2:2-H.264，则该 track 应关闭或改走 HEVC 4:2:2。",
+      "recovery": "扣电池 5 秒（RAM-only）。"
+    },
+    {
+      "item": "4:2:2 H.264 4K 25p via 4K50p patch surface — x422_4k_25p",
+      "status": "FAIL_NO_EFFECT_ON_MENU_PATH",
+      "evidence": "Live read @COM3: LUT slots 33/34/35/36/85/86/87/88 = 0x0E->0x08 (CHANGED) and UHD25 DESC 0x11D55D620 w=3840 h=2160 = patched value; viewfinder unchanged in 4K 25p. Patch lands in RAM but the 25p sensor-mode index selects a different LUT slot / crop block, so nothing is consumed.",
+      "root_cause": "Per-mode LUT slot is selected at runtime from a mode descriptor; mapping table is not in P06 (whole image references LUT 0x11E3CD960 exactly once, literal 0x11CB9F280, inside the accessor stubs at 0x11CB9F260). Static reasoning cannot pair menu entry -> slot.",
+      "recovery": "restore / 扣电池 5 秒"
+    },
+    {
+      "item": "4:2:2 H.264 DCI-4K 4096x2160 @ 50p — x422_c4k_50p",
+      "status": "FAIL_NO_EFFECT_ON_MENU_PATH",
+      "evidence": "205/205 qword written, readback 26/26 OK; on the 4K 50p 4:2:2 menu the viewfinder did not change (C4K 4096 desc family not selectable from that menu entry).",
+      "root_cause": "The 4K50p 4:2:2 menu entry pins the UHD-50 desc family; swapping to the C4K-50 family is not consumed. Only geometry variants that keep the UHD50 family are honoured (see X422_4K_OG_50p PASS).",
+      "recovery": "restore / 扣电池 5 秒"
+    },
+    {
+      "item": "3K Open Gate 2880x1920 @ 119.88p — 3kog_120p_h374 (E2)",
+      "status": "FAIL_SENSOR_READOUT_FREEZE",
+      "evidence": "83 qword written & verified; NTSC MOV FHD 119.88p menu, E-Stab OFF: live view OK, REC -> picture froze (UI alive). Watchdog reset the body (restore later found 0 qwords to restore, i.e. RAM patch already gone).",
+      "root_cause": "Synthesized timing 374x2142/ws60 = 119.83p shrinks H total from the 448 units used by the verified 100p block; 2880-wide full-height readout cannot sustain the 119.88p line rate -> readout stalls.",
+      "recovery": "restore / 扣电池 5 秒"
+    },
+    {
+      "item": "3K Open Gate 2880x1920 @ 119.88p — 3kog_120p_h384 (E3)",
+      "status": "FAIL_CORRUPT_FRAMES",
+      "evidence": "83 qword written & verified; same menu: live view normal, REC start/stop OK, but recorded picture is green/red mosaic garbage (sensor pixel data invalid at encoder input).",
+      "root_cause": "384x2086 vmax only 18 lines above the drv=0x09 full-height minimum 2068 while hmax drops to 384; the readout window is nominally legal but pixel data is corrupt. Full-height 1920-line readout at 119.88p exceeds the 96 MHz timing domain (hmax=448 & vmax>=2068 caps at 96e6/(448*2068)=103.6p).",
+      "recovery": "restore / 扣电池 5 秒"
+    },
+    {
+      "item": "3K 16:9 2880x1600 @ 119.88p — 3k169_120p_stock (E5)",
+      "status": "FAIL_CORRUPT_FRAMES",
+      "evidence": "76 qword written/verified; NTSC MOV FHD 119.88p, E-Stab OFF: live view normal, REC start/stop OK, recorded frames are green/red mosaic garbage.",
+      "root_cause": "Stock 455x1760 timing is fine but the 119.88p encoder path cannot carry 2880-wide full-height in ONE slice: every verified 119.88p mode on this body is either the half-height HFR driver drv=0x17 (active 3032x1176) or 2-slice.",
+      "recovery": "restore / 扣电池 5 秒"
+    },
+    {
+      "item": "3K 16:9 2880x1600 @ 119.88p — 3k169_120p_2t (E11)",
+      "status": "FAIL_ENCODER_THROUGHPUT_RESET",
+      "evidence": "115 qword written/verified, status PATCHED 115/OTHER 0; 2-col 1440+1440 L5.2 200M: pressing REC immediately rebooted the body (watchdog reset).",
+      "root_cause": "Dual-slice does not save it: 2880x1600x119.88 = 552 MP/s on the HFR path with full-height readout trips the same watchdog as E7 (762 MP/s). The 119.88p pipeline on this body tops out at the half-height drv=0x17 window (<=1176 lines).",
+      "recovery": "restore / 扣电池 5 秒"
     }
   ],
   "chroma_sampling_policy": {
@@ -505,5 +623,41 @@
     "recovery": "remove battery 5s, then mlmood.py install <stage> --port COM3",
     "verify_cmd": "ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt -of default=nw=1 CLIP.MOV",
     "expected_pix_fmt": "yuv420p10le"
-  }
+  },
+  "closed_tracks": [
+    {
+      "track": "X3 · 6K Wide (5952-wide) 100p/120p HFR",
+      "closed_on": "2026-12-08",
+      "verdict": "CLOSED_TWO_AXIS_BLOCKED",
+      "reasons": [
+        "吞吐轴：5952x1280@100p = 761.9 MP/s > 原厂 6K OG 30p 证明上限 708.5 MP/s → 按 REC 看门狗重启（E7）。120p 更低。",
+        "裁切轴：ISP 裁切器只接受固定画布表（docs/14），5952x2512 / 5760x1600 均不在表内 → 按 REC 冻住（E7b，590 MP/s 仍冻，证明非吞吐）。"
+      ],
+      "salvage_option": "若日后仍要 6K 宽画幅：crop 必须用表内 6000x2560，帧率上限约 92.9fps，实际取 50p/59.94p；100p/120p 无解。",
+      "superseded_by": [
+        "S12_3kog_100p (2880x1920@100p 553 MP/s, PASS)",
+        "S9_3k_cs_120p (2880x1152)",
+        "S10_3k_us_120p (2880x960)"
+      ]
+    },
+    {
+      "track": "X4 · 4:2:2 multi-format expansion (25p / 29.97p / C4K-4096) beyond the single 4K50p 4:2:2 entry",
+      "verdict": "CLOSED_NO_FURTHER_422_ENTRIES",
+      "reason": "In-camera H.264 10-bit 4:2:2 exists only at 4K 50p. Other frame rates have no 4:2:2 encoder entry, and their menu paths index different sensor-mode LUT slots (proved by x422_4k_25p live-read). Swapping desc family away from UHD-50 is not consumed (x422_c4k_50p unchanged viewfinder).",
+      "retained": [
+        "X422_4K_OG_50p (3840x2160@50p H.264 10-bit 4:2:2, 3:2 sensor crop squeezed into 16:9)"
+      ]
+    },
+    {
+      "track": "NTSC 3K >=16:9 @119.88p (2880x1920 / 2880x1600 / 2880x1728)",
+      "verdict": "CLOSED_HFR_HEIGHT_LIMIT_1176",
+      "detail": "4 timing/geometry variants tested: E2 374x2142 freeze, E3 384x2086 corrupt frames, E5 stock 455x1760 1-col corrupt frames, E11 2-col watchdog reset. Only drv=0x17 half-height (<=1176 active lines) sustains 119.88p.",
+      "retained": [
+        "S8 (FHD 1920x1080 119.88p)",
+        "S9 (3K CS 2880x1152 119.88p)",
+        "S10 (3K US 2880x1152 119.88p)"
+      ],
+      "date": "2026-12-09"
+    }
+  ]
 }
