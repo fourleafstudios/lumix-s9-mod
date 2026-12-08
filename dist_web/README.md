@@ -37,5 +37,6 @@ Chromium 内核：Chrome / Edge / 安卓 Chrome / ChromeOS。Firefox、Safari、
 - 勾选多档后先做**地址级冲突分析**：显示 原始条数 → 合并后条数、去重条数、预计耗时，并列出「同址不同值」的地址与覆盖链（前 5 条）。
 - 零冲突时提示「可以同时驻留」；有冲突或同槽占用时按钮改为二次确认（再点一次才下发，明示后者覆盖前者）。
 - `导出合并 .TXT` 生成 `S9_MULTI_<N>MODE.TXT`，内容为 `eq <va9> <qword>`，可直接走 S9_INJECT 或串口手工核对。
+- 离线等价命令：`python -X utf8 tools/mls9txt.py build --merge 3kog_100p,cs6k_25p` → 打印「原始→合并/去重」与同址冲突前 5 条，产出 `archive/sd_activation/dist_txt_card/S9_MERGE_<N>MODE_<hash>.TXT`（与网页导出同一套合并语义）。
 - 已知零冲突组合示例：`cs6k_25p + 3kog_100p`；完全等价别名：`3kog_100p + 3kog_100p_exp`（78 条全同值）。
 - 注意：100p 与 120p 系列共用时序行 `0x11E3F5B70` 与 scratch `0x11E5B6380`，不要同时勾选；切换前先 restore 或扣电池。

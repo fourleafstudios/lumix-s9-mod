@@ -6,6 +6,7 @@
 - `_app.js` 新增 `modeAddrMap` / `multiSelected` / `analyzeMulti` / `multiInfoHtml` / `renderMultiList` / `updateMulti`：逐地址合并，报「原始→合并条数、去重数、预计秒数、同址不同值明细、同槽占用组」。
 - 冲突>0 或同槽重复时需二次点击「合并安装所选」才下发（明示后者覆盖前者）；零冲突时直接下发并提示可同时驻留。
 - 导出功能生成 `S9_MULTI_<N>MODE.TXT`（`eq <va9> <qword>`），复用 `buildLines` 的合并结果。
+- 离线等价 CLI：`tools/mls9txt.py build --merge k1,k2`（`merge_modes()`：按地址去重、后档覆盖前档、`hist` 记录覆盖链），输出 `S9_MERGE_<N>MODE_<md5前6位>.TXT` 并打印冲突统计；实测 `3kog_100p+3kog_100p_exp` 150→75 零冲突、`cs6k_25p+3kog_100p` 102 条零冲突、`2kog_60p+3kog_2880` 210→105 且 85 处同址冲突（与网页 S9 断言一致）。
 - `_body.html` / `_style.css` / `index.html` 同步（内联 CSS + 内联脚本 90105B，node --check OK），`dist_s9_web.zip` 重打包。
 - `_dom_smoke2.js` 扩到 15 项：S4 改为 15 档，新增 S7 多档列表渲染、S8 等价档零冲突、S9 同址冲突=85、S10 零冲突组合；`node _dom_smoke2.js` → 15 pass / 0 fail。
 
