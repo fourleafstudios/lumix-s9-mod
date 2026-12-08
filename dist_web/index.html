@@ -174,8 +174,8 @@ pre.raw{background:#080b11;border:1px solid var(--line);border-radius:9px;paddin
 </section>
 
 <section class="card">
-  <h2><span class="step-num">3</span>原生菜单解锁与 15 档拍摄模式（SD 卡文本脚本）</h2>
-  <p class="hint">这些包通过 <code>script</code> 命令下发，先写 SD 卡再执行。装完必须<strong>拔掉 USB 线</strong>，再切一次 PAL/NTSC 或切一次录制格式刷新菜单。</p>
+  <h2><span class="step-num">3</span>原生菜单解锁与 15 档拍摄模式</h2>
+  <p class="hint">全部经串口直连下发（<code>eq</code> 逐条写 DRAM），<strong>不经过 SD 卡、不用 <code>script</code> 命令</strong>，装完不必拔线。写完在机内菜单切一次录制格式或切一次 PAL/NTSC，让 UI 重读菜单表，新档位才会出现。</p>
   <div class="btn-row">
     <button id="btnDaily" class="primary" disabled>装日常包（ProRes + All-Intra + 0 降噪）</button>
     <button id="btnMenuOnly" disabled>只装菜单表</button>
@@ -222,9 +222,10 @@ pre.raw{background:#080b11;border:1px solid var(--line);border-radius:9px;paddin
       • 全部写入都在 DRAM：<code>0x11E5AA400</code> 起的 scratch 区、<code>0x11C774A20</code> 的 hook qword、<code>0x11F0ED7F8</code> 的 Bank-7 门槛。<br />
       • 页面内置硬护栏，任何落进 EEPROM 窗口 <code>0x10F810000..0x10F9163FF</code> 的写入会直接抛错并中止。<br />
       • 真正断电即 100% 原厂，拔卡不等于复原。</div>
-    <div class="faq-box"><h3>卡加载（半成品）</h3>
-      • SD 卡不会被原厂启动链扫描，卡上脚本必须由人触发一次。想完全免电脑只有改 eMMC loader 一条路，不可逆、写错变砖、固件升级即失效，本页不做。<br />
-      • 卡部分当前形态：<code>script</code> 行导向解释器 + 文本脚本，二进制容器（S9C1 + FNV + ARM64 字节码）已被真机证伪。</div>
+    <div class="faq-box"><h3>为什么不走 SD 卡（已归档）</h3>
+      • 页面所有按钮都走串口直连 <code>eq</code> 写，SD 卡脚本路径已整条移到仓库 <code>archive/sd_activation/</code>，不再作为备选，也不再维护。<br />
+      • 归档原因：SD 上每行 <code>script A:\NNNN.TXT</code> 都依赖相机 shell 线程活着，一次崩就整段作废，多用户出现「跑了但没生效」；直连写每条都等回显、写完整段回读校验，慢一点但结果确定。<br />
+      • 想完全免电脑只有改 eMMC loader 一条路，不可逆、写错变砖、固件升级即失效，本页不做。</div>
   </div>
 </details>
 
