@@ -1,57 +1,62 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-r"""mls9txt.py - DC-S9 (MC8259 FW 0210) SD-card TEXT script payload generator.
+r"""mls9txt.py - DC-S9 (MC8259 FW 0210) script builder (纯构建器，不碰串口)。
 
-REPLACES the S9C1 binary container approach (mls9c1.py) after live device testing
-proved the camera's 'script' command is a LINE-ORIENTED TEXT INTERPRETER, not a
-binary loader:
+这个模块现在只做一件事：把补丁编译成 shell 命令序列。
+它不打开串口、不传文件、不触发脚本 —— SD 卡路径已经归档到
+archive/sd_activation/，稳定路径是 tools/s9direct.py（批处理）和
+web 端第 2/3 步（WebSerial）。
+
+三条路径共享这里的构建器（build_s0b / build_menu / build_s1 / build_mode），
+所以补丁字只有一份来源。
+
+历史结论（保留，因为决定了现在的命令格式）
+------------------------------------------
+相机 'script' 命令是行导向的 **文本解释器**，不是二进制加载器：
 
     script A:\S9AUTO.BIN
       -> 'S9C1\x04' is invalid command.
-      -> '' is invalid command.      (the 1236-byte ARM64 blob was split by lines
-      -> '@\x0bB...' is invalid command.   and every chunk sent to the command table)
+      -> '' is invalid command.      (1236 字节 ARM64 blob 被按行拆开，
+      -> '@\x0bB...' is invalid command.  每一段都喂进了命令表)
 
-A plain TEXT file, by contrast, executes correctly:
+纯文本则正确执行：
 
-    script A:\T.TXT          # contents: echo ... / eq 11e5b4000 0011223344556677 / dq ...
+    script A:\T.TXT          # echo ... / eq 11e5b4000 0011223344556677 / dq ...
       -> MOOD-TEST-BEGIN
       -> 000000011E5B4000:0011223344556677 FFFFFFFFFFFFFFFF
       -> MOOD-TEST-END
-    (verified live on hardware 2026-12-08)
+    (真机验证 2026-12-08)
 
-So the whole payload becomes: one .TXT per module, each line a shell command.
+所以整个载荷就是：每个模块一个 .TXT，每行一条 shell 命令。
 
-Verified shell facts (DC-S9 FW 0210, HJ Shell v0.02 on MC8259):
-  eq <addr_hex> <qword_hex>    write 8 bytes. addr accepts "11e5b4000" and "0x11e5b4000".
-                               16-hex-digit value required. ~151 ms per command.
-  ew <addr_hex> <half_hex>     write 2 bytes
-  ed <addr_hex> <word_hex>     write 4 bytes
-  dq / dw / db <addr_hex>      read 8 / 2 / 1 bytes
-  echo <text>                  print text
-  wait <timeout_ms>            pause
-  script <path>                execute a TEXT script; path MUST carry the A:\ prefix,
-                               and uses BACKSLASH separators ("A:/x" -> cannot open)
-  view <path>                  display a text file
-  rx [-b] <path>               receive via XMODEM
-  sx <path>                    send via XMODEM
+已验的 shell 事实（DC-S9 FW 0210, HJ Shell v0.02 on MC8259）：
+  eq <addr_hex> <qword_hex>    写 8 字节。地址接受 "11e5b4000" 与 "0x11e5b4000"。
+                               值必须是 16 个十六进制字符。单条约 151 ms。
+  ew <addr_hex> <half_hex>     写 2 字节
+  ed <addr_hex> <word_hex>     写 4 字节
+  dq / dw / db <addr_hex>      读 8 / 2 / 1 字节
+  echo <text>                  打印文本
+  wait <timeout_ms>            暂停
+  script <path>                执行文本脚本；路径必须带 A:\ 前缀，且用反斜杠
+                               （"A:/x" 打不开）
+  view <path>                  显示文本文件
+  rx [-b] <path>               XMODEM 接收
+  sx <path>                    XMODEM 发送
 
-HARD CONSTRAINT (measured): an 'eq' to an UNMAPPED address crashes the RTOS shell
-thread; the shell then reboots itself a few seconds later and every remaining line
-of the script is lost.  Every emitted write is therefore range-validated OFFLINE
-against the firmware partition map before the file is written; a bad address never
-reaches the card.
+硬约束（实测）：对 **未映射** 地址做 'eq' 会让 RTOS shell 线程崩掉，几秒后
+shell 自行重启，脚本剩余所有行全部丢失。所以每条写操作在编译时都要离线
+按固件分区图校验范围；坏地址永远不会进到载荷里。
 
-Timing: ~151 ms/command => a 280-line menu table is ~42 s; the full daily package
-(~330 lines) is ~50 s.
+计时：约 151 ms/条 => 280 行菜单表约 42 秒；完整日常包（约 330 行）约 50 秒。
 
-Usage
-  python -X utf8 tools/mls9txt.py build --preset daily        # S0b + menu + S1
+用法
+  python -X utf8 tools/mls9txt.py build --preset daily        # S0b + NR0 + menu
   python -X utf8 tools/mls9txt.py build --preset menu         # menu only
   python -X utf8 tools/mls9txt.py build --mode 3kog_2976      # one mode
   python -X utf8 tools/mls9txt.py build --all                 # every module
-  python -X utf8 tools/mls9txt.py verify                      # range-check every .TXT
-  python -X utf8 tools/mls9txt.py list                        # show module catalogue
-  python -X utf8 tools/mls9txt.py selftest                    # offline correctness
+  python -X utf8 tools/mls9txt.py verify                      # 逐条范围校验
+  python -X utf8 tools/mls9txt.py list                        # 模块目录
+  python -X utf8 tools/mls9txt.py selftest                    # 离线正确性
 """
 
 from __future__ import annotations
@@ -286,13 +291,11 @@ def build_merged(scripts: List[Script], name: str = "S9AUTO") -> Script:
 
 PRESETS = {
     "menu": ["S9_MENU"],
-    "daily": ["S9_0B", "S9_MENU", "S9_NR0"],
-    "base": ["S9_0B", "S9_MENU", "S9_NR0"],
+    "daily": ["S9_0B", "S9_NR0", "S9_MENU"],
+    "base": ["S9_0B", "S9_NR0", "S9_MENU"],
 }
-
-
-def outdir() -> str:
-    return os.path.join(ROOT, "dist_txt_card")
+# 顺序有语义：S9_MENU 会切两个菜单指针，指针一旦指向 scratch，相机随时可能重读
+# 菜单表，所以整包里「指针切换」必须是最后一个动作 —— S9_MENU 永远排最后。
 
 
 def write_script(scr: Script, path: str) -> int:
@@ -343,7 +346,8 @@ def cmd_build(a) -> int:
         auto = build_merged(jobs)
         path = os.path.join(d, "S9AUTO.TXT")
         n = write_script(auto, path)
-        print("  %-22s %4d lines  %6d B  <- script A:\\S9AUTO.TXT" % ("S9AUTO.TXT", len(auto), n))
+        print("  %-22s %4d lines  %6d B  <- script A:\\S9AUTO.TXT"
+              % ("S9AUTO.TXT", len(auto), n))
         total_lines += len(auto)
 
     print("\ntotal %d commands, approx %.0f s on device (~%.1f cmd/s)"
@@ -402,99 +406,10 @@ BUILDERS = {
 }
 
 
-# ------------------------------------------------------------------ 上卡与执行
+# ------------------------------------------------------------------ SD 卡路径（已归档，不对外暴露）
 
-def _console(port=None):
-    import mlprores as mp
-    return mp._open_console(port)
-
-
-def cmd_push(a) -> int:
-    """把 dist_txt_card 里的脚本经 XMODEM 传到相机 SD 卡 (A 盘根目录)。
-
-    XMODEM 契约: getc 必须返回 bytes 或 None, 超时约 150 ms;
-    mlconsole.Console.read(timeout, idle) 的 idle 要压到 0.02 才不会提前截断握手字节。
-    """
-    import io
-    import time
-    try:
-        from xmodem import XMODEM
-    except ImportError:
-        print("需要 xmodem: pip install xmodem")
-        return 1
-
-    d = outdir()
-    names = a.files or ["S9AUTO.TXT"]
-    c, port = _console(a.port)
-
-    def getc(size, timeout=1):
-        end = time.time() + timeout
-        while time.time() < end:
-            chunk = c.read(0.15, 0.02)
-            if chunk:
-                return chunk[:size]
-        return None
-
-    def putc(data, timeout=1):
-        c.write(bytes(data))
-        return len(data)
-
-    rc = 0
-    try:
-        mp_cmd = __import__("mlprores", fromlist=["_cmd"])._cmd
-        mp_cmd(c, "", 0.5)
-        for fn in names:
-            path = os.path.join(d, fn)
-            if not os.path.isfile(path):
-                print("  [MISS] %s" % fn)
-                rc = 1
-                continue
-            with open(path, "rb") as f:
-                payload = f.read()
-            c.write("rx A:\\" + fn + "\r")
-            time.sleep(0.8)
-            c.read(1.0, 0.2)
-            ok = XMODEM(getc, putc).send(io.BytesIO(payload), retry=25)
-            print("  %-18s %6d B -> %s" % (fn, len(payload), "OK" if ok else "FAIL"))
-            if not ok:
-                rc = 1
-            time.sleep(0.6)
-            c.read(0.8, 0.2)
-    finally:
-        c.close()
-    return rc
-
-
-def cmd_run(a) -> int:
-    """触发卡上的脚本并等待写入落地。
-
-    实测: 'script' 立即返回 (0.4s), 真实写入在后台继续; 因此这里触发后
-    必须静置 a.wait 秒再核对, 不能以 shell 回提示符为完成标志。
-    """
-    import time
-    import mlprores as mp
-    c, port = _console(a.port)
-    try:
-        mp._cmd(c, "", 0.5)
-        c.write("script A:\\" + a.file + "\r")
-        t0 = time.time()
-        buf = bytearray()
-        while time.time() - t0 < 8:
-            d = c.read(0.4, 0.1)
-            if d:
-                buf += d
-                if a.file.split(".")[0].upper() in buf.decode("utf-8", "replace") and "-END" in buf.decode("utf-8", "replace"):
-                    break
-        print("triggered %s (shell returned in %.1fs)" % (a.file, time.time() - t0))
-        print("waiting %ds for background writes..." % a.wait)
-        time.sleep(a.wait)
-    finally:
-        c.close()
-
-    if a.check:
-        import mlunlock_s9
-        return mlunlock_s9.cmd_status(a.port)
-    return 0
+def outdir() -> str:
+    return os.path.join(ROOT, "archive", "sd_activation", "dist_txt_card")
 
 
 def main() -> int:
@@ -511,20 +426,8 @@ def main() -> int:
     sub.add_parser("verify")
     sub.add_parser("list")
 
-    q = sub.add_parser("push")
-    q.add_argument("--port", default=None)
-    q.add_argument("--files", nargs="*", default=None)
-
-    r = sub.add_parser("run")
-    r.add_argument("--port", default=None)
-    r.add_argument("--file", default="S9AUTO.TXT")
-    r.add_argument("--wait", type=int, default=75)
-    r.add_argument("--check", action="store_true", default=True)
-    r.add_argument("--no-check", dest="check", action="store_false")
-
     args = ap.parse_args()
-    return {"build": cmd_build, "verify": cmd_verify, "list": cmd_list,
-            "push": cmd_push, "run": cmd_run}[args.cmd](args)
+    return {"build": cmd_build, "verify": cmd_verify, "list": cmd_list}[args.cmd](args)
 
 
 if __name__ == "__main__":

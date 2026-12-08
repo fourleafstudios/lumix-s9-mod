@@ -1,10 +1,13 @@
+import os as _os
+_ROOT = _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", ".."))
+_D = _os.path.join(_ROOT, "archive", "sd_activation", "dist_txt_card")
 import sys, io, time
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 sys.argv=['x']
 import mlprores as mp
 from xmodem import XMODEM
 
-payload = open(r'D:\DSH\work\lumix-s9-mod\dist_txt_card\S9_MENU.TXT','rb').read()
+payload = _os.path.join(_D, 'S9_MENU.TXT').read()
 print('payload %d B' % len(payload))
 
 c, port = mp._open_console('COM3')

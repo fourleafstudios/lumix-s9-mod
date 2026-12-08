@@ -12,10 +12,11 @@
 | [`mlprores.py`](mlprores.py) | 底层传输 | 串口控制台传输封装（`_open_console` / `_dq_bytes` / `_eq_bytes`）与原版 ProRes 派发器 |
 | [`mlconsole.py`](mlconsole.py) | 底层串口 | Windows Win32 串口终端（HJ Shell, 115200 8N1） |
 | [`mlservice.py`](mlservice.py) / [`mlusb.py`](mlusb.py) | 服务模式 | 冷机服务模式 USB (`04DA:2370`) 写 RAM `9340=1` 开启临时串口 |
-| [`mls9txt.py`](mls9txt.py) | **SD 卡载荷** | 文本脚本生成器（取代 `mls9c1.py`）：`build --preset daily|menu|base --mode <key> --all` / `verify` / `list` / `push --files` / `run --file --wait --check`，产物 `dist_txt_card/` |
+| [`s9direct.py`](s9direct.py) | **稳定路径入口** | 串口直连注入：`list` / `selftest` / `install --pack {gates,menu,nr0,daily} --dry-run` / `mode <key>` / `status` / `restore --feature all`。逐条等回显下发，发完整段回读比对；不落 SD 卡、不依赖 `script` 解释器。web 端第 2/3 步走同一条通路 |
+| [`mls9txt.py`](mls9txt.py) | 构建器 | 把补丁编译成 shell 命令序列（`build_s0b` / `build_menu` / `build_s1` / `build_mode`），被 `s9direct.py` 与网页载荷共用，补丁字只有一份来源。`build --preset daily|menu|base --mode <key> --all` / `verify` / `list`；产物写到归档目录 |
 | [`mlbin.py`](mlbin.py) | 容器库 | S9C1 载荷容器格式编码/解码（**已证伪，保留作历史参考**：相机 `script` 是行导向文本解释器，不认二进制容器） |
 | [`webgen/_emit_payload.py`](webgen/_emit_payload.py) | **网页载荷** | 从 `mlprores.py` / `mls9txt.py` / `mlmode_s9.py` 导出 schema 10 JSON（deflate-raw + base64），构建期逐模块校验；产物 `dist_web/payload.js` |
-| [`mls9c1.py`](mls9c1.py) | 旧方案（废弃） | S9C1 二进制载荷编译器 + 两阶段 MDP 套件生成器，被 `mls9txt.py` 取代 |
+| ~~`mls9c1.py`~~ | 旧方案（已归档） | S9C1 二进制载荷编译器，被真机证伪，移至 `archive/sd_activation/` |
 
 ## 二、量化验收分析工具（`analysis/`）
 
@@ -46,3 +47,6 @@
 | 文件 | 用途 | 状态 |
 |---|---|---|
 | [`mlmode_s9_422_exp.py`](mlmode_s9_422_exp.py) | H.264 10-bit 4:2:2 试验引擎（10 个 `x422_*` 档，复用已验证前 5 层，剥离 HEVC TILE） | ⚠ 探索版 · 未实测，需 `--force` 才能真机安装 |
+| [`_422_tables.py`](_422_tables.py) | **自动生成，勿手改**：由 `_gen_422_tables.py` 从 P06 固件 dump 派生 6 个菜单槽 run（UHD25 8 / UHD50 12 / C4K25 3 / C4K50 12 / FHD100 12 / FHD120 4 = 51 条唯一 DESC）、51 条库存几何快照、DESC→subA 缓冲表映射、4 个 subA 池上界 | 生成物 |
+| [`_gen_422_tables.py`](_gen_422_tables.py) | 上述表的生成器（读 P06 二进制）。重生成必须 `PYTHONIOENCODING=utf-8 python tools/_gen_422_tables.py > tools/_422_tables.py`，否则非 UTF-8 | 取证工具 |
+| [`audit_422.py`](audit_422.py) | 4:2:2 离线审计 **A1–A9**：build/compile、HEVC 区净空、可写区间+EEPROM 禁区、DESC 切片自洽、16 对齐与传感器窗、像素率包络（497.0 MP/s）、同址冲突、**A8 兄弟覆盖率**（整槽必须全改，命中率 100%）、**A9 缓冲容量**（每条 DESC 按自己几何算帧字节 vs 其 subA 池上界） | 离线门（`AUDIT PASS 10 档 / 1 警告`） |

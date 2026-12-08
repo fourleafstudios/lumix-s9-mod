@@ -1,3 +1,6 @@
+import os as _os
+_ROOT = _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", ".."))
+_D = _os.path.join(_ROOT, "archive", "sd_activation", "dist_txt_card")
 import sys, io, time
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 sys.argv=['x']
@@ -22,7 +25,7 @@ files = ['S9_0B.TXT', 'S9_NR0.TXT', 'S9AUTO.TXT']
 try:
     mp._cmd(c, '', 0.5)
     for fn in files:
-        payload = open(r'D:\\DSH\\work\\lumix-s9-mod\\dist_txt_card\\' + fn, 'rb').read()
+        payload = open(_os.path.join(_D, fn), 'rb').read()
         c.write('rx A:' + BS + fn + chr(13))
         time.sleep(0.8)
         c.read(1.0, 0.2)

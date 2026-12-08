@@ -406,7 +406,8 @@ function loadPayload(){
   var out = { meta: d, model: d.model, fw: d.fw, cps: d.cps,
               ranges: d.wr, ee: d.ee, pro: decodeModule("PRO", d.g0),
               native: [], custom: [], all: {} };
-  var order = ["S9_0B", "S9_MENU", "S9_NR0"], k, i;
+  /* 原生模块的展示顺序；daily 的执行顺序见 runPack，S9_MENU 必须排最后 */
+  var order = ["S9_0B", "S9_NR0", "S9_MENU"], k, i;
   for (k in d.g1) out.all[k] = decodeModule(k, d.g1[k]);
   for (k in d.g2) out.all[k] = decodeModule(k, d.g2[k]);
   for (i = 0; i < order.length; i++) if (out.all[order[i]]) out.native.push(out.all[order[i]]);
@@ -852,19 +853,41 @@ var WRITTEN = {};
 /* -------------------------------------------------------------- 写脚本 --- */
 function buildLines(modNames){
   var out = ["echo S9WEB-BEGIN"], writes = 0, k, m, i, wide, bad;
+  /* 去重：同一个地址在一个包里只留最后一次出现的值，位置取首次出现。
+     多个模块会命中同一 qword（S9_0B 的 gate 与 S9_NR0 的站点可能落在同一
+     8 字节里），重复发是多一条命令、多等 151 ms，没有功能收益，却让整包的
+     “指针切换必须在最后”这一不变量更难推理。值语义以最后一个模块为准，
+     与覆盖顺序一致。 */
+  var uniq = {}, order = [], key, e;
   for (k = 0; k < modNames.length; k++){
     m = S9.all[modNames[k]];
     if (!m) throw new Error("未知模块 " + modNames[k]);
-    out.push("echo " + modNames[k] + "-BEGIN");
     for (i = 0; i < m.addr.length; i++){
-      wide = m.kind[i] === "q";
-      bad = rangeOk(m.addr[i], wide ? 8 : 4);
-      if (bad) throw new Error(modNames[k] + " @0x" + hex16(m.addr[i]) + " " + bad);
-      out.push((wide ? "eq " : "ed ") + hex9(m.addr[i]) + " " + m.val[i]);
-      if (!(m.addr[i] in WRITTEN)) WRITTEN[m.addr[i]] = { v: m.val[i], k: wide ? "q" : "d", mod: modNames[k] };
-      writes++;
+      key = m.addr[i];
+      if (!(key in uniq)){
+        uniq[key] = { a: key, k: m.kind[i], v: m.val[i], mod: modNames[k] };
+        order.push(key);
+      } else {
+        uniq[key].k = m.kind[i];
+        uniq[key].v = m.val[i];
+        uniq[key].mod = modNames[k];
+      }
     }
-    out.push("echo " + modNames[k] + "-END");
+  }
+  var raw = 0;
+  for (k = 0; k < modNames.length; k++) raw += S9.all[modNames[k]].addr.length;
+  if (raw !== order.length) log.info("同一地址跨模块重复，已合并：" + raw + " -> " + order.length + " 条写入");
+
+  for (k = 0; k < order.length; k++){
+    e = uniq[order[k]];
+    if (k === 0 || e.mod !== uniq[order[k - 1]].mod) out.push("echo " + e.mod + "-BEGIN");
+    wide = e.k === "q";
+    bad = rangeOk(e.a, wide ? 8 : 4);
+    if (bad) throw new Error(e.mod + " @0x" + hex16(e.a) + " " + bad);
+    out.push((wide ? "eq " : "ed ") + hex9(e.a) + " " + e.v);
+    if (!(e.a in WRITTEN)) WRITTEN[e.a] = { v: e.v, k: wide ? "q" : "d", mod: e.mod };
+    writes++;
+    if (k === order.length - 1 || uniq[order[k + 1]].mod !== e.mod) out.push("echo " + e.mod + "-END");
   }
   out.push("echo S9WEB-END");
   return { lines: out, writes: writes };
@@ -1169,18 +1192,22 @@ document.addEventListener("DOMContentLoaded", function(){
   };
 
   /* ---- 第 3 步：原生菜单 / 15 档 ---- */
+  /* 包顺序有语义：S9_MENU 会切两个菜单指针，指针一旦指向 scratch，相机随时
+     可能重读菜单表，所以整包里“指针切换”必须是最后一个动作 —— S9_MENU 永远
+     排最后。改动这里必须同步 tools/mls9txt.py 的 PRESETS 与 tools/s9direct.py
+     的 PACKS。 */
   async function runPack(names, label){
     try {
       var built = buildLines(names);
       $("natMsg").innerHTML = '<div class="alert info">合计 ' + built.writes + ' 条写入，预计 ' +
-        (built.writes / S9.cps).toFixed(0) + ' 秒。</div>';
+        (built.writes / S9.cps).toFixed(0) + ' 秒。全程经串口直连下发，不落 SD 卡。</div>';
       await runLines(built, label, null);
       say("natMsg", "ok", "已下发 " + label + "。现在 <b>拔掉 USB 线</b>，再切一次 PAL/NTSC 或切一次录制格式刷新菜单。");
     } catch (e){ say("natMsg", "err", e.message); log.err(e.message); }
   }
 
   $("btnDaily").onclick = function(){
-    runPack(["S9_0B", "S9_MENU", "S9_NR0"], "日常包（ProRes + All-Intra + 0 降噪）");
+    runPack(["S9_0B", "S9_NR0", "S9_MENU"], "日常包（ProRes + All-Intra + 0 降噪）");
   };
   $("btnMenuOnly").onclick = function(){ runPack(["S9_MENU"], "仅菜单表"); };
   $("btnOneMode").onclick = function(){
@@ -1191,7 +1218,7 @@ document.addEventListener("DOMContentLoaded", function(){
 
   $("btnVerify").onclick = async function(){
     try {
-      var names = ["S9_0B", "S9_MENU", "S9_NR0"], expect = {}, i, j, m;
+      var names = ["S9_0B", "S9_NR0", "S9_MENU"], expect = {}, i, j, m;
       for (i = 0; i < names.length; i++){
         m = S9.all[names[i]];
         for (j = 0; j < m.addr.length; j++) expect[m.addr[j]] = { val: m.val[j], mod: names[i] };

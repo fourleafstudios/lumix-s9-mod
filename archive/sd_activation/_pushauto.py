@@ -1,3 +1,6 @@
+import os as _os
+_ROOT = _os.path.abspath(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", ".."))
+_D = _os.path.join(_ROOT, "archive", "sd_activation", "dist_txt_card")
 import sys, io, time
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 sys.argv=['x']
@@ -17,7 +20,7 @@ def putc(data, timeout=1):
     return len(data)
 try:
     mp._cmd(c, '', 0.5)
-    payload = open(r'D:\\DSH\\work\\lumix-s9-mod\\dist_txt_card\\S9AUTO.TXT','rb').read()
+    payload = open(_os.path.join(_D, 'S9AUTO.TXT'), 'rb').read()
     print('payload %d B' % len(payload))
     c.write('rx A:' + BS + 'S9AUTO.TXT' + chr(13))
     time.sleep(0.8)
