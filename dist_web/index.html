@@ -492,6 +492,7 @@ function makeUsbCdcTransport(){
         return f.alternates.some(function(a){ return a.interfaceClass === 0xFF; });
       }).interfaceNumber);
       polling = true;
+      TRX_HOOK = feedRx;
       (async function(){
         while (polling){
           try {
@@ -515,7 +516,7 @@ function makeUsbCdcTransport(){
       for (var off = 0; off < buf.length; off += 64)
         await dev.transferOut(CDC_TX_EP, buf.slice(off, off + 64));
     },
-    async close(){ polling = false; }
+    async close(){ polling = false; TRX_HOOK = null; }
   };
 }
 
@@ -523,7 +524,7 @@ function makeSerialTransport(){
   return {
     name: "webserial",
     async open(){ await serialPick(); return this; },
-    async write(str){ await serialWrite(str); },
+    async write(str){ await swrite(str); },
     async close(){ await serialClose(); }
   };
 }
@@ -584,10 +585,7 @@ function serialStartReader(){
         var r = await reader.read();
         if (r.done) break;
         if (r.value){
-          var s = dec.decode(r.value, { stream: true });
-          rx += s;
-          if (rx.length > 300000) rx = rx.slice(-150000);
-          if (dataHook) dataHook(s);
+          feedRx(dec.decode(r.value, { stream: true }));
         }
       }
     } catch (e){ log.err("串口读取出错：" + e.message); }
@@ -627,6 +625,14 @@ function setSerialBadge(on){
   });
 }
 
+/* 统一收包口：串口 reader 与 USB-CDC 轮询都从这里进 rx */
+function feedRx(s){
+  if (!s) return;
+  rx += s;
+  if (rx.length > 300000) rx = rx.slice(-150000);
+  if (dataHook) dataHook(s);
+}
+
 async function swrite(s){
   if (!port || !port.writable) throw new Error("串口未打开");
   var w = port.writable.getWriter();
@@ -639,6 +645,7 @@ function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 /* 等相机回显匹配；返回 match 或 null */
 async function waitRx(re, timeoutMs, from){
   var t0 = Date.now(), start = (from === undefined ? rx.length : from);
+  if (start > rx.length) start = 0;   /* 缓冲被 trim 过，从头扫 */
   while (Date.now() - t0 < timeoutMs){
     var tail = rx.slice(start);
     var m = tail.match(re);
@@ -854,6 +861,7 @@ function buildLines(modNames){
 async function runLines(built, label, progBar){
   var t0 = Date.now(), i, ln;
   log.info("开始下发 " + label + "：" + built.writes + " 条写入 / " + built.lines.length + " 行");
+  var rxBase = rx.length;   /* 发送前取回显基线：END 回显可能在最后一条的 sleep 期间就已到达 */
   for (i = 0; i < built.lines.length; i++){
     ln = built.lines[i];
     await swrite(ln + "\r");
@@ -864,7 +872,7 @@ async function runLines(built, label, progBar){
   }
   if (progBar) progBar.style.width = "100%";
   log.ok("全部 " + built.writes + " 条已发出，用时 " + ((Date.now() - t0) / 1000).toFixed(1) + "s");
-  var got = await waitRx(/S9WEB-END/, 8000);
+  var got = await waitRx(/S9WEB-END/, 20000, rxBase);
   if (got) log.ok("相机确认 S9WEB-END");
   else log.warn("没等到 S9WEB-END —— 相机可能已退出服务模式，或某条地址把 shell 写崩了");
 }
