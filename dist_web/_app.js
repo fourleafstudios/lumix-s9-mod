@@ -343,7 +343,7 @@ async function serialPick(){
 function serialStartReader(){
   if (!port || !port.readable || readerTask) return;
   reader = port.readable.getReader();
-  rx = "";
+  rx = ""; rxDropped = 0;
   readerTask = (async function(){
     var dec = new TextDecoder();
     try {
@@ -391,11 +391,19 @@ function setSerialBadge(on){
   });
 }
 
-/* 统一收包口：串口 reader 与 USB-CDC 轮询都从这里进 rx */
+/* 统一收包口：串口 reader 与 USB-CDC 轮询都从这里进 rx
+   rxDropped 记录缓冲被裁掉的字符数，使 rxAbs() 成为单调递增的绝对读位置——
+   否则一旦 trim 把等待基线裁掉，"从头扫"会扫到上一轮遗留的 END 造成假阳性。 */
+var rxDropped = 0;
+function rxAbs(){ return rxDropped + rx.length; }
 function feedRx(s){
   if (!s) return;
   rx += s;
-  if (rx.length > 300000) rx = rx.slice(-150000);
+  if (rx.length > 300000){
+    var cut = rx.length - 150000;
+    rx = rx.slice(cut);
+    rxDropped += cut;
+  }
   if (dataHook) dataHook(s);
 }
 
@@ -408,12 +416,16 @@ async function swrite(s){
 
 function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 
-/* 等相机回显匹配；返回 match 或 null */
+/* 等相机回显匹配；返回 match 或 null
+   from 用 rxAbs() 的绝对读位置。基线若已被 trim 裁掉，只从现在往后扫，
+   绝不回退到 0 —— 回退会把上一轮遗留的 END 当成本轮结果。 */
 async function waitRx(re, timeoutMs, from){
-  var t0 = Date.now(), start = (from === undefined ? rx.length : from);
-  if (start > rx.length) start = 0;   /* 缓冲被 trim 过，从头扫 */
+  var t0 = Date.now();
+  var start = (from === undefined ? rxAbs() : from);
   while (Date.now() - t0 < timeoutMs){
-    var tail = rx.slice(start);
+    var off = start - rxDropped;
+    if (off < 0) off = 0;
+    var tail = rx.slice(off);
     var m = tail.match(re);
     if (m) return m;
     await sleep(60);
@@ -627,7 +639,7 @@ function buildLines(modNames){
 async function runLines(built, label, progBar){
   var t0 = Date.now(), i, ln;
   log.info("开始下发 " + label + "：" + built.writes + " 条写入 / " + built.lines.length + " 行");
-  var rxBase = rx.length;   /* 发送前取回显基线：END 回显可能在最后一条的 sleep 期间就已到达 */
+  var rxBase = rxAbs();   /* 发送前取回显基线（绝对读位置）：END 回显可能在最后一条的 sleep 期间就已到达 */
   for (i = 0; i < built.lines.length; i++){
     ln = built.lines[i];
     await swrite(ln + "\r");
