@@ -1,5 +1,12 @@
 ## 2026-12-08 · 修复「连接并只读校验」在设备已进串口时报「找不到兼容设备」
 
+## 2026-12-09 · X422_4K_OG_50p 上激活器（网页 + 文件）
+
+- `tools/mls9txt.py` `_mode_table()` 纳入 `mlmode_s9_422_exp.EXPERIMENTAL_MODES`，`build_mode("x422_4k_og_50p")` 可直接编译（23 行 / 690B）。
+- `tools/webgen/_emit_payload.py` 新增 `EXTRA_422`（唯一真机 PASS 档）→ `dist_web/payload.js` g2 由 14 档增至 15 档（21 ops），全量 18 个模块仍与 mls9txt 输出逐字节一致。
+- `dist_web/_app.js` MODE_SPEC 增 `x422_4k_og_50p` 行，`index.html` 内联已同步（node --check OK），`dist_s9_web.zip` 同步更新。
+- `archive/sd_activation/dist_txt_card/S9_X422_4K_OG_50P.TXT` 重新生成（690B）。
+
 ## 2026-12-09 · 4:2:2 首个 PASS 归档 + NTSC 3K 高帧判死 + 三段台账
 
 - 新增 PASS：`X422_4K_OG_50p`（4K Open Gate 变形宽银幕 H.264 10-bit 4:2:2，3840×2160 @50p，yuv422p10le，199.5 Mbps，证据 P1057915.MOV）→ 能力表 15 档 / 14 真机 PASS。

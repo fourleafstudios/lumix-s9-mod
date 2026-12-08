@@ -165,6 +165,9 @@ def emit_native(args):
     return mods
 
 
+EXTRA_422 = ('x422_4k_og_50p',)   # 唯一真机 PASS 的 4:2:2 档，其余仍在探索區
+
+
 def emit_modes(args):
     mods = {}
     for key in sorted(mlmode_s9.MODES):
@@ -177,6 +180,22 @@ def emit_modes(args):
         m["t"] = key
         m["f"] = step.name + ".TXT"
         mods[key] = m
+    try:
+        import mlmode_s9_422_exp
+        for key in EXTRA_422:
+            assert key in mlmode_s9_422_exp.EXPERIMENTAL_MODES, key
+            step = mls9txt.build_mode(key)
+            ops = ops_from_text(step.lines)
+            for va, _w, _k in ops:
+                assert not (mls9txt.EEPROM_LO <= va <= mls9txt.EEPROM_HI), "EEPROM write 0x%x" % va
+                mls9txt.check_writable(va, 8)
+            m = pack_ops(ops)
+            m["t"] = key
+            m["f"] = step.name + ".TXT"
+            m["v2"] = 1
+            mods[key] = m
+    except ImportError:
+        pass
     return mods
 
 
@@ -217,6 +236,9 @@ def main():
         checks += verify_single(nat, name, fn().lines)
     for key in sorted(mlmode_s9.MODES):
         checks += verify_single(mods, key, mls9txt.build_mode(key).lines)
+    for key in EXTRA_422:
+        if key in mods:
+            checks += verify_single(mods, key, mls9txt.build_mode(key).lines)
 
     doc = {
         "schema": 10,

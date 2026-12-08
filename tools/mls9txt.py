@@ -216,6 +216,11 @@ def _mode_table():
         t.update({k: (_HX, v) for k, v in _HX.MODES.items()})
     except Exception:
         pass
+    try:
+        import mlmode_s9_422_exp as _X4
+        t.update({k: (_X4, v) for k, v in _X4.EXPERIMENTAL_MODES.items()})
+    except Exception:
+        pass
     return t
 
 
