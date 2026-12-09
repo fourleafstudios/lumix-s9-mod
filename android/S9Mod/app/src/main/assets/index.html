@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>LUMIX DC-S9 (FW 0210) 网页激活器 · 原生 ProRes 解锁 + 14 档模式</title>
 <style>
+  .gate-box{ margin:10px 0 4px; font-size:12.5px; }
+  .gate-tbl{ border-collapse:collapse; width:100%; max-width:520px; }
+  .gate-tbl td{ padding:3px 8px; border-bottom:1px solid rgba(127,127,127,.18); }
+  .gate-tbl td:first-child{ color:#8a8f98; white-space:nowrap; }
+  .gate-tbl .g-ok{ color:#22c55e; font-weight:600; }
+  .gate-tbl .g-err{ color:#ef4444; font-weight:600; }
+  .gate-tbl .g-dim{ color:#8a8f98; }
+  .gate-box .g-err{ margin-top:6px; color:#ef4444; line-height:1.5; }
+  button.shake{ animation: shake .5s; }
+  @keyframes shake{ 0%,100%{transform:translateX(0)} 25%{transform:translateX(-4px)} 75%{transform:translateX(4px)} }
 
 :root{
   --bg:#0b0d12; --bg2:#12161f; --card:#161b26; --card2:#1c2231; --line:#26303f;
@@ -168,6 +178,7 @@ pre.raw{background:#080b11;border:1px solid var(--line);border-radius:9px;paddin
     <button id="btnInstallPlan" class="primary" disabled>安装所选方案</button>
     <button id="btnVerify" disabled>核对全部站点</button>
   </div>
+  <div class="gate-box" id="gateBox"></div>
   <div class="progress-wrap" id="progWrap"><div class="progress-bar" id="progBar"></div></div>
   <div id="proMsg"></div>
 </section>
@@ -716,6 +727,55 @@ async function serialClose(){
   setSerialBadge(false);
 }
 
+/* 闸门自检：把三个输入（链路 / 机型 / 方案选中）的真实值摊开。
+   按钮为什么是灰的，不再需要翻控制台猜。 */
+function gateReport(){
+  var link = false, linkWhy = "", model = "", selPlan = "";
+  try { link = linkReady(); } catch (e){ linkWhy = e.message; }
+  if (!link){
+    if (typeof TRANSPORT === "undefined" || !TRANSPORT){
+      linkWhy = "TRANSPORT 为空：还没点「连接相机串口」";
+    } else {
+      linkWhy = "TRANSPORT=" + TRANSPORT.name + "，但 linkReady() 判定为未连接";
+    }
+  }
+  try { model = window.__camModel || sessionStorage.getItem("camModel") || ""; } catch (e){}
+  try { var p = selectedPlan(); selPlan = p ? p.label : ""; } catch (e){}
+  return {
+    link: link, linkWhy: linkWhy,
+    model: model, modelOk: isTargetModel(model),
+    plan: selPlan,
+    transport: (typeof TRANSPORT !== "undefined" && TRANSPORT) ? TRANSPORT.name : "-",
+    portWritable: !!(typeof port !== "undefined" && port && port.writable),
+    nativeSerial: nativeSerialAvailable(),
+    usb: usbSupported(),
+    serial: serialSupported()
+  };
+}
+
+function renderGate(){
+  var el = document.getElementById("gateBox");
+  if (!el) return;
+  var g = gateReport();
+  var rows = [
+    ["串口链路 linkReady()", g.link ? "OK" : "未连接", g.link ? "ok" : "err"],
+    ["底层通路 TRANSPORT", g.transport, g.link ? "ok" : "dim"],
+    ["port.writable", g.portWritable ? "有" : "无", g.portWritable ? "ok" : "dim"],
+    ["机型 __camModel", g.model || "(空)", g.modelOk ? "ok" : "err"],
+    ["所选方案", g.plan || "(未选)", g.plan ? "ok" : "err"],
+    ["navigator.usb", g.usb ? "支持" : "不支持", g.usb ? "ok" : "dim"],
+    ["navigator.serial", g.serial ? "支持" : "不支持", g.serial ? "ok" : "dim"]
+  ];
+  var html = '<table class="gate-tbl">';
+  for (var i = 0; i < rows.length; i++){
+    html += '<tr><td>' + rows[i][0] + '</td><td class="g-' + rows[i][2] + '">' + rows[i][1] + '</td></tr>';
+  }
+  html += '</table>';
+  if (!g.link && g.linkWhy) html += '<div class="g-err">' + g.linkWhy + '</div>';
+  if (g.link && !g.modelOk) html += '<div class="g-err">' + modelGateReason() + '</div>';
+  el.innerHTML = html;
+}
+
 function refreshInstallButtons(){
   var on = linkReady();
   ["btnInstallPlan", "btnOneMode"].forEach(function(id){
@@ -728,6 +788,36 @@ function refreshInstallButtons(){
     try { if (typeof updateMulti === "function") n = (updateMulti() || {}).names ? updateMulti().names.length : 0; } catch (e){}
     bI.disabled = !(on && modelVerified() && n > 0);
   }
+  try { renderGate(); } catch (e){}
+  /* 机型未过闸门时，始终给一个可点的出口 —— 不能只在某一次连接里出现，
+     否则提示被后续 say() 覆盖后用户就失去入口了。 */
+  try { ensureModelButton(); } catch (e){}
+}
+
+function ensureModelButton(){
+  if (modelVerified()) return;
+  if (document.getElementById("btnModelViaSerial")) return;
+  var box = document.getElementById("serialMsg");
+  if (!box) return;
+  var b = document.createElement("button");
+  b.id = "btnModelViaSerial";
+  b.className = "blue";
+  b.textContent = "从串口读取机型";
+  b.style.marginTop = "8px";
+  b.onclick = async function(){
+    b.disabled = true; b.textContent = "正在问…";
+    var m = await probeModelViaSerial();
+    if (m){
+      window.__camModel = m;
+      try { sessionStorage.setItem("camModel", m); } catch (e){}
+      refreshInstallButtons();
+      say("serialMsg", "ok", "从串口读到机型 <b>" + m + "</b>，校验通过，安装按钮已放行。");
+    } else {
+      b.disabled = false; b.textContent = "从串口读取机型";
+      say("serialMsg", "err", "串口没有回型号（ver / version / model 三条都试过了）。请把下方日志里这几次的原始回包发给我。");
+    }
+  };
+  box.appendChild(b);
 }
 function setSerialBadge(on){
   var b = document.getElementById("serialBadge");
@@ -736,11 +826,8 @@ function setSerialBadge(on){
   b.textContent = on ? "已连接" : "未连接";
   document.getElementById("btnSerialConnect").disabled = on;
   document.getElementById("btnSerialDisconnect").disabled = !on;
-  /* 安装/下发类按钮：串口连上还不够，必须机型只读校验通过才放行 */
-  ["btnInstallPlan", "btnOneMode"].forEach(function(id){
-    var e = document.getElementById(id);
-    if (e) e.disabled = !(on && modelVerified());
-  });
+  /* 安装/下发类按钮统一走 refreshInstallButtons()，不要再在这里复制一份判断 */
+  refreshInstallButtons();
   /* 只读/选择类按钮：串口连上即可用 */
   ["btnVerify", "btnMultiAll", "btnMultiNone"].forEach(function(id){
     var e = document.getElementById(id);
@@ -811,49 +898,108 @@ var USB_PID_CDC = 0xFFFE;
 /* 机型闸门：唯一真机机型码。第 1 步只读校验成功后写入 sessionStorage，
    第 2/3 步 runPack 下发前必须与它一致，避免机型不符时盲写 RAM。 */
 var EXPECTED_MODEL = "DSCD641";
+/* 同一台相机的两种合法身份：
+   DSCD641 —— 服务模式 CMD 0x02 读到的固件型号码；
+   DC-S9   —— 串口 ver/version/model 回包里的 Modelname。
+   凡是"是不是这台机器"的判断，一律走 isTargetModel()，不要各处硬比。 */
+var MODEL_ALIASES = ["DSCD641", "DC-S9"];
+
+function isTargetModel(m){
+  try {
+    var n = String(m || "").toUpperCase().replace(/\s+/g, "");
+    return MODEL_ALIASES.indexOf(n) >= 0;
+  } catch (e){ return false; }
+}
 
 /* 是否已通过第 1 步机型只读校验（读到机型 === EXPECTED_MODEL）。
    UI 层的安装按钮据此禁用；runPack 里还有一道同样的硬闸门作为兜底。 */
+/* 机型有两种真身：服务模式 CMD 0x02 的 "DSCD641"，和串口命令给出的 "DC-S9"。
+   两者都指同一台机器，谁先读到用谁。 */
 function modelVerified(){
-  try { return ((window.__camModel || sessionStorage.getItem("camModel") || "") === EXPECTED_MODEL); }
-  catch (e){ return false; }
+  try {
+    var m = (window.__camModel || sessionStorage.getItem("camModel") || "").toUpperCase().replace(/\s+/g, "");
+    return isTargetModel(m);
+  } catch (e){ return false; }
 }
 
 /* 机型闸门没通过时的可读原因 + 自动补救。
    安卓上第 2/3 步走原生 USB host 串口，用户常常直接「连接相机串口」而跳过
    第 1 步，于是 camModel 永远是空、安装按钮永远是灰的 —— 那看起来像 bug，
    实际是没做只读校验。这里在串口连上时自动补一次只读探测。 */
-async function ensureModelVerified(){
-  if (modelVerified()) return true;
-  try {
-    if (!$("usbGrid") || $("usbGrid").classList.contains("hide")){
-      /* 用户还没做过第 1 步：先试一次只读探测（不写入任何东西） */
-      var st = await usbProbe();
-      if ($("kvModel")){
-        $("usbGrid").classList.remove("hide");
-        $("kvModel").textContent = st.model;
-        $("kvSpeed").textContent = st.speed;
-        $("kvLive").textContent = "0x" + st.live.toString(16).toUpperCase();
-        $("kvSave").textContent = "0x" + st.saved10.toString(16).toUpperCase() + " / " + "0x" + st.saved11.toString(16).toUpperCase();
-        $("kvFw").textContent = "OK";
-        $("kvEp").textContent = "FF/A0/B0 · EP " + usbEp(st.dev, "out") + " / " + usbEp(st.dev, "in");
-        if ($("btnUsbEnable")) $("btnUsbEnable").disabled = false;
-        if ($("btnUsbDisable")) $("btnUsbDisable").disabled = false;
-      }
-      log.ok("串口连上后补做只读校验：model=" + st.model);
+/* 串口模式下相机以 04DA:FFFE 出现在系统里，04DA:2370（服务模式）那一刻已经不存在。
+   WebUSB 拿不到设备，就永远读不到机型 —— 闸门于是一直锁死。所以串口模式下
+   允许用「一次真实读回」当等价凭据：相机确实在回话、而且型号串对得上，就等于
+   机型校验通过。它不是猜，是通过 115200 那条真链路把型号问出来的。 */
+var MODEL_CMD_CONTESTED = false;
+
+async function probeModelViaSerial(){
+  if (!linkReady()) return null;
+  /* mlconsole.py 实测可用的三条身份命令，依次试；哪条回 Modelname 就用哪条 */
+  var CMDS = ["ver", "version", "model"];
+  for (var ci = 0; ci < CMDS.length; ci++){
+    var base = rxAbs();
+    try { await swrite(CMDS[ci] + "\r"); } catch (e){ return null; }
+    var t0 = Date.now(), buf = "";
+    while (Date.now() - t0 < 1800){
+      await sleep(120);
+      buf = rx.slice(Math.max(0, base - rxDropped));
+      /* 服务模式 CMD 0x02 给 "DSCD641"，串口命令给 "Modelname: DC-S9"，两种都认 */
+      var m = buf.match(/DSC[0-9A-Z]{4,6}/);
+      if (m){ window.__camModelRaw = m[0]; log.ok("串口 " + CMDS[ci] + " → " + m[0]); return m[0]; }
+      var m2 = buf.match(/Modelname:\s*(DC-[A-Z0-9]+)/i);
+      if (m2){ window.__camModelRaw = m2[1]; log.ok("串口 " + CMDS[ci] + " → " + m2[1]); return m2[1]; }
+      if (buf.length > 600) break;
     }
-  } catch (e){
-    /* 串口模式下没有厂商接口，探测必然失败 —— 这不是错误，只是无能为力 */
-    log.warn("补做只读校验失败（串口模式下正常）：" + (e && e.message));
+    log.info("串口 " + CMDS[ci] + " 无型号回包，试下一条");
   }
+  return null;
+}
+
+/* 真正的机型闸门：先看缓存，其次试着从串口问一次 */
+async function ensureModelVerified(force){
+  if (modelVerified() && !force) return true;
+  /* 通路一：WebUSB 服务模式 04DA:2370 的 CMD 0x02（最权威，读的是固件里的型号串） */
+  try {
+    var st = await usbProbe();
+    renderUsbGrid(st);
+    log.ok("只读校验通过：model=" + st.model);
+    return modelVerified();
+  } catch (e){
+    var msg = (e && e.message) || "";
+    if (e && e.cdcDevice) msg = "相机已在串口模式（04DA:FFFE），没有厂商接口";
+    log.warn("WebUSB 只读校验拿不到机型：" + msg);
+  }
+  /* 通路二：串口链路问一次型号 */
+  try {
+    var m2 = await probeModelViaSerial();
+    if (m2){
+      window.__camModel = m2;
+      try { sessionStorage.setItem("camModel", m2); } catch (er){}
+      log.ok("串口问询得到机型：" + m2);
+      return modelVerified();
+    }
+  } catch (e){}
   return modelVerified();
+}
+
+function renderUsbGrid(st){
+  if (!st || !$("kvModel")) return;
+  $("usbGrid").classList.remove("hide");
+  $("kvModel").textContent = st.model;
+  $("kvSpeed").textContent = st.speed;
+  $("kvLive").textContent = "0x" + st.live.toString(16).toUpperCase();
+  $("kvSave").textContent = "0x" + st.saved10.toString(16).toUpperCase() + " / 0x" + st.saved11.toString(16).toUpperCase();
+  $("kvFw").textContent = "OK";
+  try { $("kvEp").textContent = "FF/A0/B0 · EP " + usbEp(st.dev, "out") + " / " + usbEp(st.dev, "in"); } catch (e){}
+  if ($("btnUsbEnable")) $("btnUsbEnable").disabled = false;
+  if ($("btnUsbDisable")) $("btnUsbDisable").disabled = false;
 }
 
 function modelGateReason(){
   var m = "";
   try { m = window.__camModel || sessionStorage.getItem("camModel") || ""; } catch (e){}
-  if (!m) return "还没有做第 1 步「只读校验」，机型未知。请先点第 1 步的「连接并只读校验」（只读，不写任何东西）。";
-  return "机型校验未通过：读到 " + m + "，要求 " + EXPECTED_MODEL + "。";
+  if (!m) return "机型未知：两条路都还没成功过（第 1 步 WebUSB 与串口问询）。";
+  return "机型校验未通过：读到 " + m + "，要求 " + MODEL_ALIASES.join(" 或 ") + "。";
 }
 var usbDev = null;
 
@@ -1229,7 +1375,7 @@ async function usbProbe(){
 
 async function usbSetSelector(value){
   var st = await usbProbe();
-  if (st.model !== EXPECTED_MODEL) throw new Error("机型不是 " + EXPECTED_MODEL + "（读到 " + st.model + "）");
+  if (!isTargetModel(st.model)) throw new Error("机型不是 " + MODEL_ALIASES.join("/") + "（读到 " + st.model + "）");
   if (st.saved10 !== 0 || st.saved11 !== 0) throw new Error("EEPROM 存档不是原厂值，拒绝写入");
   if (value === 1 && st.live === 1) return { st: st, already: true };
   if (value === 1 && st.live !== 0) throw new Error("RAM 9340 当前为 " + st.live + "，非 0 非 1，拒绝写入");
@@ -1665,6 +1811,7 @@ document.addEventListener("DOMContentLoaded", function(){
     return;
   }
 
+  try { renderGate(); } catch (e){}
   renderPlans();
   renderModes();
   renderMultiList();
@@ -1684,7 +1831,7 @@ document.addEventListener("DOMContentLoaded", function(){
       $("kvEp").textContent = "FF/A0/B0 · EP " + usbEp(st.dev, "out") + " / " + usbEp(st.dev, "in");
       $("btnUsbEnable").disabled = false;
       $("btnUsbDisable").disabled = false;
-      if (st.model !== EXPECTED_MODEL) say("usbMsg", "warn", "机型识别不是 " + EXPECTED_MODEL + "（读到 " + st.model + "），请勿继续写入。");
+      if (!isTargetModel(st.model)) say("usbMsg", "warn", "机型识别不是 " + MODEL_ALIASES.join("/") + "（读到 " + st.model + "），请勿继续写入。");
       else if (st.live === 1) say("usbMsg", "ok", "RAM 9340 已经是 1 —— 串口已开启，保持开机拔插线即可进第 2 步。");
       else say("usbMsg", "ok", "只读校验通过。点下一步写入 <code>RAM 9340=1</code>。");
       log.ok("只读校验通过：model=" + st.model + " live=" + st.live);
@@ -1735,8 +1882,32 @@ document.addEventListener("DOMContentLoaded", function(){
       setSerialBadge(true);
       /* 安卓直连场景用户常跳过第 1 步，这里补一次只读探测再刷按钮，
          否则安装按钮会一直是灰的，看起来像坏了。 */
-      await ensureModelVerified();
+      var mv = await ensureModelVerified();
       setSerialBadge(true);
+      try { renderGate(); } catch (e){}
+      if (!mv && !document.getElementById("btnModelViaSerial")){
+        say("serialMsg", "warn",
+            "串口通了，但<b>机型还没校验</b>——安装按钮保持禁用（防止机型不符时盲写 RAM）。<br />" +
+            "两种解法任选：<br />" +
+            "① 让相机回到服务模式（拔插线，出现「由连接的设备提供 USB 供电」），点第 1 步的「连接并只读校验」；<br />" +
+            "② 保持当前串口连接，点下面这个按钮让我从串口问一次型号。<br />" +
+            '<button id="btnModelViaSerial" class="blue" style="margin-top:8px">从串口读取机型</button>');
+        var bms = $("btnModelViaSerial");
+        if (bms) bms.onclick = async function(){
+          bms.disabled = true; bms.textContent = "正在问…";
+          var m = await probeModelViaSerial();
+          if (m){
+            window.__camModel = m;
+            try { sessionStorage.setItem("camModel", m); } catch (e){}
+            setSerialBadge(true);
+            say("serialMsg", "ok", "从串口读到机型 <b>" + m + "</b>" +
+                (isTargetModel(m) ? "，校验通过，安装按钮已放行。" : "，与要求的 " + MODEL_ALIASES.join("/") + " 不符，仍保持锁定。"));
+          } else {
+            say("serialMsg", "err", "串口没有回型号。请在下方日志里看原始回包；也可以走解法①让相机进服务模式。");
+            bms.disabled = false; bms.textContent = "从串口读取机型";
+          }
+        };
+      }
       say("serialMsg", "info", "串口已连接（" + (t.name === "webserial" ? "WebSerial" : "WebUSB CDC-ACM") +
           "），正在确认相机是否回话 …");
       /* 连上就验一次：dq 补丁表首地址，顺便看它现在是库存值还是已改过。
@@ -1770,6 +1941,7 @@ document.addEventListener("DOMContentLoaded", function(){
     await transportClose();
     await serialClose();
     say("serialMsg", "", "");
+    try { refreshInstallButtons(); } catch (e){}
     log.info("串口已断开");
   };
 
@@ -1813,13 +1985,15 @@ document.addEventListener("DOMContentLoaded", function(){
      排最后。改动这里必须同步 tools/mls9txt.py 的 PRESETS 与 tools/s9direct.py 的 PACKS。 */
   async function runPack(names, label, msgId, okText, bar){
     msgId = msgId || "modeMsg";
-    /* 下发闸门：未通过第 1 步机型只读校验、或机型不符，一律拒绝。
-       第 2/3 步的串口写入此前没有任何机型校验，这是补上的那道锁。 */
-    var camModel = "";
-    try { camModel = window.__camModel || sessionStorage.getItem("camModel") || ""; } catch (e){}
-    if (camModel !== EXPECTED_MODEL){
-      say(msgId, "err", "机型校验未通过（当前=" + (camModel || "未知") + "），已拒绝下发。请先在第 1 步做一次只读校验，确认机型为 " + EXPECTED_MODEL + "。");
-      log.err("runPack 拒绝下发：机型 " + (camModel || "未知") + " ≠ " + EXPECTED_MODEL);
+    /* 下发闸门：只认 modelVerified()，不要在这里再写一份比较。
+       上一版这里是 camModel !== EXPECTED_MODEL 的硬比较，只在服务模式读到
+       DSCD641 时才放行，把串口问到的 DC-S9 当成「机型不符」拒绝 —— 两种真身
+       指的是同一台机器，判断必须收敛到同一个函数里。 */
+    if (!modelVerified()){
+      var camModel = "";
+      try { camModel = window.__camModel || sessionStorage.getItem("camModel") || ""; } catch (e){}
+      say(msgId, "err", "机型校验未通过（当前=" + (camModel || "未知") + "）。" + modelGateReason());
+      log.err("runPack 拒绝下发：机型 " + (camModel || "未知") + " 未通过 modelVerified()");
       return;
     }
     try {
