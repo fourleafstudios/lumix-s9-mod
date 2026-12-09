@@ -165,7 +165,11 @@ def emit_native(args):
     return mods
 
 
-EXTRA_422 = ('x422_4k_og_50p',)   # 唯一真机 PASS 的 4:2:2 档，其余仍在探索區
+# 真机 PASS 的 4:2:2 档（按实拍证据排序）。其余 4:2:2 档仍在探索区，不得进入网页激活器。
+EXTRA_422 = (
+    'x422_4k_og_50p',    # P1057915: 3840x2160 50p yuv422p10le 199.5 Mbps (3:2 压入 16:9)
+    'x422_4k_5994p',     # P1057925: 3840x2160 59.94p yuv422p10le 190.5 Mbps (等比裁切, OTHER 0)
+)
 
 
 def emit_modes(args):

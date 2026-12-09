@@ -1,3 +1,15 @@
+## 2026-12-10 · X422_4K_5994p 真机实测 PASS（4K 60p 10-bit 4:2:2）
+
+- **真机跑通**：`x422_4k_5994p` → `P1057925.MOV` = H.264 **High 4:2:2** `3840x2160` @**59.94p** `yuv422p10le` **190.5 Mbps**，540 帧 / 9.0s，230,112,777 B，起停正常。像素率 497.2 MP/s = 原厂编码器已验证上限 1.00×。同机位 6K OG 3:2 对照：同宽下高度差 18.4%，证明本档是**等比裁切、零纵横失真**。
+- **验收门修正**：`status` 的 `OTHER == 0` 是本引擎「编码器全盘接受」的判据。失败轮次分别为 `OTHER 5`（C4K 按录即锁）与 `OTHER 8`（25p 配 60 帧 GOP 按录重启）。本档 `PATCHED 37 / STOCK 77 / OTHER 0`。
+- **C4K 路径判死**：整条 C4K（4096×2160）分支（`x422_c4k_25p` / `x422_c4k_50p` / `x422_cs4k_*`）在本机上会触发 `0x11E5B6180` 按位否决（`0xfffdffbfffffffff`）并锁死退录。此后 4K 一律走 UHD 3840×2160 几何路径。
+- **GOP 时序铁律**：`0x11E5B6000`–`0x11E5B60C8` 是合成时序块（`0x3c`=60 = GOP 长度）。`_5994P_` 时序集不可挪用给 25p/29.97p/50p 档，否则编码器越界 panic 硬复位。
+- **工具收编**：`mlmode_s9_422_exp.py` 新增 `VERIFIED_422_MODES` 注册表（含证据文件名与实测参数），文件头免责声明改为「除注册表外均未实测」；`mlmood.py` 新增稳定档 `X422_4K_5994p`（Track X4），`mlmood.py list` 显示「16 档未测 + 2 档已 PASS」。
+- **网页激活器同步**：`tools/webgen/_emit_payload.py` 的 `EXTRA_422` 由 1 档扩到 2 档（`x422_4k_og_50p` + `x422_4k_5994p`）→ `dist_web/payload.js` g2 由 15 档增至 **16 档**（1660 ops，19 module byte-identical 自检通过）；`_app.js` 的 `MODE_SPEC` 新增 `x422_4k_5994p` 条目；`_sync_inline.py` 同步内联脚本（76876 B，`node --check` OK）→ `dist_web/index.html` 95099 B；`dist_s9_web.zip` 重打包（index.html 95099 B + payload.js 9220 B，旧版备份 `dist_s9_web.zip.bak`）。
+- **SD 卡同步**：`tools/mls9txt.py build --x422` 重生成 18 张 `S9_X422_*.TXT` + `S9AUTO_X422.TXT`；`mls9txt.py verify` = **5747 commands, 0 BAD**。`S9_X422_4K_5994P.TXT` 23 行 / 688 B 与原 payload 逐字节一致。
+- **文档**：README 验证表新增 `X422_4K_5994p` 行（共 16 档）；新增 `docs/26_4K60_422_真机实测_C4K死路与GOP时序铁律.md`（三轮轨迹、内存指纹、时序块地址表、复现步骤、物理边界）。
+- **串口修复（环境）**：`CreateFile(\\.\COM3) failed: 5` 根因是 usbser 驱动未完成启动 + 重启后 `SERIALCOMM` 与枚举键残留。以 `ConfigFlags=0x24`（`CONFIGFLAG_REINSTALL|CONFIGFLAG_FAILEDINSTALL`）+ `pnputil /scan-devices` 强制重配解决，旧枚举键备份 `tmp/usbser_backup.reg`。
+
 ## 2026-12-08 · 修复「连接并只读校验」在设备已进串口时报「找不到兼容设备」
 
 ## 2026-12-09 · 网页激活器新增「多档一并导入（一个帧率一档）」

@@ -504,6 +504,43 @@ function cdcFindEps(dev){
   return CDC_TX_EP !== null && CDC_RX_EP !== null;
 }
 
+/* 安卓原生桥（让 navigator.serial 由 Android 层的 USB 驱动替身实现；
+   assets/native_serial.js 装上的桥就是这个对象）。
+   页面这边不再碰 navigator.usb —— 安卓 Chrome 的 WebUSB 授权要 oauth，
+   每次插拔都要重新弹一次，实测走不通。 */
+function nativeSerialAvailable(){
+  return typeof window !== "undefined" && !!window.NativeUsb && !!window.navigator.serial && !!navigator.serial.__androidBridge;
+}
+
+function makeNativeSerialTransport(){
+  var polling = false;
+  return {
+    name: "native-serial",
+    async open(){
+      /* serialPick 打开的是原生端口对象，这里只要确认真的连上了。 */
+      var p = await serialPick();
+      polling = true;
+      log.ok("安卓原生串口通路已打开（USB host 直连）");
+      (async function(){
+        while (polling && port && port.pollText){
+          try {
+            var chunk = await port.pollText(900);
+            if (chunk) feedRx(chunk);
+          } catch (e){
+            if (!polling) break;
+            log.warn("原生串口读取：" + e.message);
+            await sleep(300);
+          }
+        }
+      })();
+      /* 已经打开的 port 就是 TRANSPORT 的端口，页面别再用 port.readable 那条路 */
+      return this;
+    },
+    async write(str){ await swrite(str); },
+    async close(){ polling = false; }
+  };
+}
+
 function makeUsbCdcTransport(){
   var polling = false, dec = new TextDecoder();
   return {
@@ -563,6 +600,11 @@ function makeSerialTransport(){
 
 async function transportOpen(){
   if (TRANSPORT) return TRANSPORT;
+  if (nativeSerialAvailable()){
+    TRANSPORT = makeNativeSerialTransport();
+    await TRANSPORT.open();
+    return TRANSPORT;
+  }
   if (serialSupported()){
     TRANSPORT = makeSerialTransport();
     try { await TRANSPORT.open(); } catch (e){
@@ -589,7 +631,10 @@ async function transportClose(){ if (TRANSPORT){ await TRANSPORT.close(); TRANSP
 var port = null, reader = null, readerTask = null, rx = "";
 
 function serialSupported(){
-  return typeof navigator !== "undefined" && !!navigator.serial && window.isSecureContext;
+  if (typeof navigator === "undefined" || !navigator.serial) return false;
+  /* 原生桥装出来的 navigator.serial 不需要 isSecureContext（app 里本来就是 assets 的 secure 环境） */
+  if (navigator.serial.__androidBridge) return true;
+  return !!window.isSecureContext;
 }
 function usbSupported(){
   return typeof navigator !== "undefined" && !!navigator.usb && window.isSecureContext;
@@ -611,6 +656,14 @@ async function serialPick(){
     else log.warn("已授权的串口里没看到 04DA:FFFE，取第一个");
   }
   port = ports.length ? ports[0] : await navigator.serial.requestPort();
+  if (port && port.__androidNative){
+    /* 原生端口：open 由 Java 侧做 CDC 初始化（SET_LINE_CODING 115200 8N1 +
+       SET_CONTROL_LINE_STATE DTR/RTS），页面只管发起。 */
+    await port.open({ baudRate: 115200 });
+    log.ok("原生串口已打开 @115200 8N1（DTR/RTS 由 Android 侧置位）");
+    return port;
+  }
+  if (port && port.__androidPort){ await port.open({ baudRate: 115200 }); return port; }
   await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none", bufferSize: 4096 });
   log.ok("串口已打开 @115200 8N1");
   /* 必须显式拉 DTR + RTS：命令行工具（tools/mlconsole.py:104）的 DCB 就是
@@ -625,6 +678,7 @@ async function serialPick(){
 }
 
 function serialStartReader(){
+  if (port && port.__androidNative) return; /* 原生端口由 native transport 的后台 poll 收包 */
   if (!port || !port.readable || readerTask) return;
   reader = port.readable.getReader();
   rx = ""; rxDropped = 0;
@@ -658,6 +712,7 @@ async function serialClose(){
     try { await port.close(); } catch (e){}
     port = null;
   }
+  TRANSPORT = null;
   setSerialBadge(false);
 }
 
@@ -707,7 +762,7 @@ async function swrite(s){
   }
   /* 兜底：只有没有 WebSerial（安卓 Chrome）时才会到这里 —— 复用第 1 步
      已经 claim 住的 04DA:2370 FF/A0/B0 bulk 端点。桌面永远走不到。 */
-  if (TRANSPORT && TRANSPORT.name === "usb-cdc") return TRANSPORT.write(s);
+  if (TRANSPORT && (TRANSPORT.name === "usb-cdc" || TRANSPORT.name === "native-serial")) return TRANSPORT.write(s);
   throw new Error("串口未打开");
 }
 
@@ -1388,7 +1443,8 @@ var MODE_SPEC = {
   "cs4k_25p":       { n:"4K CS 2.4:1 24–30p 150m",        out:"3840×1600 / 4096×1728 @24/25/30p", menu:"MOV / C4K · 4K 25 / 24 / 29.97p",   note:"" },
   "cs4k_83":        { n:"4K XP 8:3 48–60p 200m",          out:"3840×1440 / 4096×1536 @48/50/60p", menu:"MOV / C4K · 4K 50 / 59.94 / 48p",   note:"关 E-防抖" },
   "cs6k_25p":       { n:"6K CS 2.37:1 24–30p 200m",       out:"5952×2512 @24 / 25 / 30p",         menu:"MOV · 6K 25 / 24 / 29.97p",         note:"25p 需 PAL（NTSC 为 29.97/23.98）" },
-  "x422_4k_og_50p": { n:"4K OG 3:2 变形 4:2:2 50p 200m",  out:"3840×2160 @50p（DAR 3:2 需 remux）", menu:"MOV · 4K 50p（H.264 10-bit 4:2:2）", note:"H.264 10-bit 4:2:2 / yuv422p10le；3:2 取景压扁属预期" }
+  "x422_4k_og_50p": { n:"4K OG 3:2 变形 4:2:2 50p 200m",  out:"3840×2160 @50p（DAR 3:2 需 remux）", menu:"MOV · 4K 50p（H.264 10-bit 4:2:2）", note:"H.264 10-bit 4:2:2 / yuv422p10le；3:2 取景压扁属预期" },
+  "x422_4k_5994p":  { n:"4K 4:2:2 60p 200m（实测 PASS）",  out:"3840×2160 @59.94p（60000/1001）", menu:"MOV · 4K 59.94p（H.264 10-bit 4:2:2 · 200M · NTSC）", note:"H.264 High 4:2:2 / yuv422p10le / 190.5 Mbps；等比裁切零变形；像素率 497.2 MP/s = 原厂编码器上限 1.00x" }
 };
 function renderModes(){
   var sel = $("modeSel");
@@ -1831,5 +1887,6 @@ document.addEventListener("DOMContentLoaded", function(){
 });
 
 </script>
+  <script src="native_serial.js"></script>
 </body>
 </html>
