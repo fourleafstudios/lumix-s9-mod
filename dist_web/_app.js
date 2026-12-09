@@ -472,6 +472,55 @@ async function serialClose(){
   setSerialBadge(false);
 }
 
+/* 闸门自检：把三个输入（链路 / 机型 / 方案选中）的真实值摊开。
+   按钮为什么是灰的，不再需要翻控制台猜。 */
+function gateReport(){
+  var link = false, linkWhy = "", model = "", selPlan = "";
+  try { link = linkReady(); } catch (e){ linkWhy = e.message; }
+  if (!link){
+    if (typeof TRANSPORT === "undefined" || !TRANSPORT){
+      linkWhy = "TRANSPORT 为空：还没点「连接相机串口」";
+    } else {
+      linkWhy = "TRANSPORT=" + TRANSPORT.name + "，但 linkReady() 判定为未连接";
+    }
+  }
+  try { model = window.__camModel || sessionStorage.getItem("camModel") || ""; } catch (e){}
+  try { var p = selectedPlan(); selPlan = p ? p.label : ""; } catch (e){}
+  return {
+    link: link, linkWhy: linkWhy,
+    model: model, modelOk: model === EXPECTED_MODEL,
+    plan: selPlan,
+    transport: (typeof TRANSPORT !== "undefined" && TRANSPORT) ? TRANSPORT.name : "-",
+    portWritable: !!(typeof port !== "undefined" && port && port.writable),
+    nativeSerial: nativeSerialAvailable(),
+    usb: usbSupported(),
+    serial: serialSupported()
+  };
+}
+
+function renderGate(){
+  var el = document.getElementById("gateBox");
+  if (!el) return;
+  var g = gateReport();
+  var rows = [
+    ["串口链路 linkReady()", g.link ? "OK" : "未连接", g.link ? "ok" : "err"],
+    ["底层通路 TRANSPORT", g.transport, g.link ? "ok" : "dim"],
+    ["port.writable", g.portWritable ? "有" : "无", g.portWritable ? "ok" : "dim"],
+    ["机型 __camModel", g.model || "(空)", g.modelOk ? "ok" : "err"],
+    ["所选方案", g.plan || "(未选)", g.plan ? "ok" : "err"],
+    ["navigator.usb", g.usb ? "支持" : "不支持", g.usb ? "ok" : "dim"],
+    ["navigator.serial", g.serial ? "支持" : "不支持", g.serial ? "ok" : "dim"]
+  ];
+  var html = '<table class="gate-tbl">';
+  for (var i = 0; i < rows.length; i++){
+    html += '<tr><td>' + rows[i][0] + '</td><td class="g-' + rows[i][2] + '">' + rows[i][1] + '</td></tr>';
+  }
+  html += '</table>';
+  if (!g.link && g.linkWhy) html += '<div class="g-err">' + g.linkWhy + '</div>';
+  if (g.link && !g.modelOk) html += '<div class="g-err">' + modelGateReason() + '</div>';
+  el.innerHTML = html;
+}
+
 function refreshInstallButtons(){
   var on = linkReady();
   ["btnInstallPlan", "btnOneMode"].forEach(function(id){
@@ -484,6 +533,7 @@ function refreshInstallButtons(){
     try { if (typeof updateMulti === "function") n = (updateMulti() || {}).names ? updateMulti().names.length : 0; } catch (e){}
     bI.disabled = !(on && modelVerified() && n > 0);
   }
+  try { renderGate(); } catch (e){}
 }
 function setSerialBadge(on){
   var b = document.getElementById("serialBadge");
@@ -492,11 +542,8 @@ function setSerialBadge(on){
   b.textContent = on ? "已连接" : "未连接";
   document.getElementById("btnSerialConnect").disabled = on;
   document.getElementById("btnSerialDisconnect").disabled = !on;
-  /* 安装/下发类按钮：串口连上还不够，必须机型只读校验通过才放行 */
-  ["btnInstallPlan", "btnOneMode"].forEach(function(id){
-    var e = document.getElementById(id);
-    if (e) e.disabled = !(on && modelVerified());
-  });
+  /* 安装/下发类按钮统一走 refreshInstallButtons()，不要再在这里复制一份判断 */
+  refreshInstallButtons();
   /* 只读/选择类按钮：串口连上即可用 */
   ["btnVerify", "btnMultiAll", "btnMultiNone"].forEach(function(id){
     var e = document.getElementById(id);
@@ -1421,6 +1468,7 @@ document.addEventListener("DOMContentLoaded", function(){
     return;
   }
 
+  try { renderGate(); } catch (e){}
   renderPlans();
   renderModes();
   renderMultiList();
@@ -1493,6 +1541,7 @@ document.addEventListener("DOMContentLoaded", function(){
          否则安装按钮会一直是灰的，看起来像坏了。 */
       await ensureModelVerified();
       setSerialBadge(true);
+      try { renderGate(); } catch (e){}
       say("serialMsg", "info", "串口已连接（" + (t.name === "webserial" ? "WebSerial" : "WebUSB CDC-ACM") +
           "），正在确认相机是否回话 …");
       /* 连上就验一次：dq 补丁表首地址，顺便看它现在是库存值还是已改过。
@@ -1526,6 +1575,7 @@ document.addEventListener("DOMContentLoaded", function(){
     await transportClose();
     await serialClose();
     say("serialMsg", "", "");
+    try { refreshInstallButtons(); } catch (e){}
     log.info("串口已断开");
   };
 

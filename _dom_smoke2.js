@@ -124,6 +124,19 @@ const ck = (n, c, e) => c ? (pass++, console.log("PASS " + n)) : (fail++, consol
   ctx.window.__camModel = "DSCD641";
   ctx.refreshInstallButtons();
 
+  /* ---------- N. 未连接时的闸门自检表 ---------- */
+  ctx.port = null;
+  ctx.TRANSPORT = null;
+  ctx.window.__camModel = "";
+  ctx.renderGate();
+  var gb = String(els.gateBox.innerHTML || "");
+  ck("N1 未连接时自检表列出 7 行", (gb.match(/<tr>/g) || []).length === 7, "rows=" + (gb.match(/<tr>/g) || []).length);
+  ck("N2 未连接时提示还没点连接", gb.indexOf("还没点「连接相机串口」") >= 0 || gb.indexOf("TRANSPORT 为空") >= 0,
+     gb.slice(0, 100));
+  ck("N3 机型列为空时标红", gb.indexOf("(空)") >= 0);
+  var g1 = ctx.gateReport();
+  ck("N4 gateReport 反映真实状态", g1.link === false && g1.modelOk === false, JSON.stringify(g1).slice(0, 120));
+
   ck("L5 不回话时明确报错并给排查步骤", String(els.serialMsg.innerHTML).indexOf("不回话") >= 0 &&
      String(els.serialMsg.innerHTML).indexOf("dq 0") >= 0,
      String(els.serialMsg.innerHTML).slice(0, 80));
