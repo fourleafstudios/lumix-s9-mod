@@ -103,6 +103,27 @@ const ck = (n, c, e) => c ? (pass++, console.log("PASS " + n)) : (fail++, consol
   ctx.port = { writable: {}, readable: {} };
   ctx.swrite = async function (){ /* 静默 */ };
   await els.btnSerialConnect.onclick();
+  /* ---------- M. 安装按钮闸门（安卓直连场景）---------- */
+  /* 原生 USB host 串口：port.writable 永远为假，只有 TRANSPORT.name === "native-serial" */
+  ctx.port = null;
+  ctx.TRANSPORT = { name: "native-serial", write: async () => {}, close: async () => {} };
+  ck("M1 native-serial 通路被认作已连接", ctx.linkReady() === true, "linkReady=" + ctx.linkReady());
+  ck("M2 未做只读校验时安装按钮禁用", (function(){
+        ctx.refreshInstallButtons(); return els.btnInstallPlan.disabled === true; })(),
+     "disabled=" + els.btnInstallPlan.disabled);
+  ctx.window.__camModel = "";
+  ctx.sessionStorage = { getItem: () => "", setItem: () => {} };
+  ck("M3 机型未知时给出可执行原因", /只读校验/.test(ctx.modelGateReason()), ctx.modelGateReason());
+  ctx.window.__camModel = "DSCD641";
+  ctx.refreshInstallButtons();
+  ck("M4 机型通过后安装按钮放行", els.btnInstallPlan.disabled === false,
+     "disabled=" + els.btnInstallPlan.disabled);
+  ctx.window.__camModel = "DSCD640";
+  ctx.refreshInstallButtons();
+  ck("M5 机型不符时仍然锁死", els.btnInstallPlan.disabled === true);
+  ctx.window.__camModel = "DSCD641";
+  ctx.refreshInstallButtons();
+
   ck("L5 不回话时明确报错并给排查步骤", String(els.serialMsg.innerHTML).indexOf("不回话") >= 0 &&
      String(els.serialMsg.innerHTML).indexOf("dq 0") >= 0,
      String(els.serialMsg.innerHTML).slice(0, 80));

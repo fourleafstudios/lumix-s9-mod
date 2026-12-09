@@ -20,3 +20,10 @@ tmp/
 experimental_422_untested/__pycache__/
 dist_web/node_modules/
 *.log
+
+# Android/Gradle 构建中间产物（勿入库）
+.gradle/
+android/S9Mod/.gradle/
+android/S9Mod/app/build/
+android/S9Mod/build/
+*.apk.idsig

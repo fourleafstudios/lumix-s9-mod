@@ -716,6 +716,19 @@ async function serialClose(){
   setSerialBadge(false);
 }
 
+function refreshInstallButtons(){
+  var on = linkReady();
+  ["btnInstallPlan", "btnOneMode"].forEach(function(id){
+    var e = document.getElementById(id);
+    if (e) e.disabled = !(on && modelVerified());
+  });
+  var bI = document.getElementById("btnMultiInstall");
+  if (bI){
+    var n = 0;
+    try { if (typeof updateMulti === "function") n = (updateMulti() || {}).names ? updateMulti().names.length : 0; } catch (e){}
+    bI.disabled = !(on && modelVerified() && n > 0);
+  }
+}
 function setSerialBadge(on){
   var b = document.getElementById("serialBadge");
   if (!b) return;
@@ -804,6 +817,43 @@ var EXPECTED_MODEL = "DSCD641";
 function modelVerified(){
   try { return ((window.__camModel || sessionStorage.getItem("camModel") || "") === EXPECTED_MODEL); }
   catch (e){ return false; }
+}
+
+/* 机型闸门没通过时的可读原因 + 自动补救。
+   安卓上第 2/3 步走原生 USB host 串口，用户常常直接「连接相机串口」而跳过
+   第 1 步，于是 camModel 永远是空、安装按钮永远是灰的 —— 那看起来像 bug，
+   实际是没做只读校验。这里在串口连上时自动补一次只读探测。 */
+async function ensureModelVerified(){
+  if (modelVerified()) return true;
+  try {
+    if (!$("usbGrid") || $("usbGrid").classList.contains("hide")){
+      /* 用户还没做过第 1 步：先试一次只读探测（不写入任何东西） */
+      var st = await usbProbe();
+      if ($("kvModel")){
+        $("usbGrid").classList.remove("hide");
+        $("kvModel").textContent = st.model;
+        $("kvSpeed").textContent = st.speed;
+        $("kvLive").textContent = "0x" + st.live.toString(16).toUpperCase();
+        $("kvSave").textContent = "0x" + st.saved10.toString(16).toUpperCase() + " / " + "0x" + st.saved11.toString(16).toUpperCase();
+        $("kvFw").textContent = "OK";
+        $("kvEp").textContent = "FF/A0/B0 · EP " + usbEp(st.dev, "out") + " / " + usbEp(st.dev, "in");
+        if ($("btnUsbEnable")) $("btnUsbEnable").disabled = false;
+        if ($("btnUsbDisable")) $("btnUsbDisable").disabled = false;
+      }
+      log.ok("串口连上后补做只读校验：model=" + st.model);
+    }
+  } catch (e){
+    /* 串口模式下没有厂商接口，探测必然失败 —— 这不是错误，只是无能为力 */
+    log.warn("补做只读校验失败（串口模式下正常）：" + (e && e.message));
+  }
+  return modelVerified();
+}
+
+function modelGateReason(){
+  var m = "";
+  try { m = window.__camModel || sessionStorage.getItem("camModel") || ""; } catch (e){}
+  if (!m) return "还没有做第 1 步「只读校验」，机型未知。请先点第 1 步的「连接并只读校验」（只读，不写任何东西）。";
+  return "机型校验未通过：读到 " + m + "，要求 " + EXPECTED_MODEL + "。";
 }
 var usbDev = null;
 
@@ -1113,7 +1163,12 @@ var DUMP_RE_SRC = "([0-9A-Fa-f]{16}):\\s*([0-9A-Fa-f]{16})\\s+([0-9A-Fa-f]{16})"
 
 /* 能写就能读：WebSerial 的 port，或安卓那条 WebUSB CDC 兜底通路 */
 function linkReady(){
-  return !!(port && port.writable) || !!(TRANSPORT && TRANSPORT.name === "usb-cdc");
+  /* usb-cdc：安卓/桌面 WebUSB 兜底通路；
+     native-serial：安卓 USB host 直连（navigator.serial 原生桥）——
+     它开的是自己持有的原生端口，port.writable 永远为假，必须按 name 认，
+     否则安卓上串口明明通了，安装按钮还是灰的。 */
+  return !!(port && port.writable) ||
+         !!(TRANSPORT && (TRANSPORT.name === "usb-cdc" || TRANSPORT.name === "native-serial"));
 }
 
 async function dqQword(addr, waitMs){
@@ -1678,6 +1733,10 @@ document.addEventListener("DOMContentLoaded", function(){
     try {
       var t = await transportOpen();
       setSerialBadge(true);
+      /* 安卓直连场景用户常跳过第 1 步，这里补一次只读探测再刷按钮，
+         否则安装按钮会一直是灰的，看起来像坏了。 */
+      await ensureModelVerified();
+      setSerialBadge(true);
       say("serialMsg", "info", "串口已连接（" + (t.name === "webserial" ? "WebSerial" : "WebUSB CDC-ACM") +
           "），正在确认相机是否回话 …");
       /* 连上就验一次：dq 补丁表首地址，顺便看它现在是库存值还是已改过。
@@ -1713,6 +1772,30 @@ document.addEventListener("DOMContentLoaded", function(){
     say("serialMsg", "", "");
     log.info("串口已断开");
   };
+
+  /* 按钮禁用时点击不会触发 onclick，用户只会看到「点了没反应」。
+     在容器上兜一层，把真实原因说出来。 */
+  (function(){
+    var box = $("proMsg");
+    if (!box) return;
+    var wrap = (box.closest ? box.closest(".sec") : null) || box.parentNode;
+    if (wrap && !wrap.__gateHooked){
+      wrap.__gateHooked = 1;
+      wrap.addEventListener("click", function(ev){
+        var bt = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+        if (!bt || !bt.disabled) return;
+        if (bt.id !== "btnInstallPlan" && bt.id !== "btnOneMode" && bt.id !== "btnMultiInstall") return;
+        ev.preventDefault();
+        var reason;
+        if (!linkReady()) reason = "串口还没连上。先点上方「连接相机串口」。";
+        else reason = modelGateReason();
+        say("proMsg", "err", reason);
+        log.err("下发被闸门拦下：" + reason);
+        bt.classList.add("shake");
+        setTimeout(function(){ bt.classList.remove("shake"); }, 600);
+      }, true);
+    }
+  })();
 
   $("btnInstallPlan").onclick = async function(){
     var plan = selectedPlan();
