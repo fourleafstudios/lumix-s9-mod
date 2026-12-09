@@ -424,7 +424,13 @@ function setSerialBadge(on){
   b.textContent = on ? "已连接" : "未连接";
   document.getElementById("btnSerialConnect").disabled = on;
   document.getElementById("btnSerialDisconnect").disabled = !on;
-  ["btnInstallPlan", "btnVerify", "btnOneMode", "btnMultiAll", "btnMultiNone"].forEach(function(id){
+  /* 安装/下发类按钮：串口连上还不够，必须机型只读校验通过才放行 */
+  ["btnInstallPlan", "btnOneMode"].forEach(function(id){
+    var e = document.getElementById(id);
+    if (e) e.disabled = !(on && modelVerified());
+  });
+  /* 只读/选择类按钮：串口连上即可用 */
+  ["btnVerify", "btnMultiAll", "btnMultiNone"].forEach(function(id){
     var e = document.getElementById(id);
     if (e) e.disabled = !on;
   });
@@ -489,6 +495,17 @@ var USB_VID = 0x04DA, USB_PID = 0x2370;
    第 1 步「只读校验」在两种模式下都应该能认到设备；只是串口模式下
    没有 FF/A0/B0，读不到型号/寄存器，所以只做「识别 + 提示」，不假装校验成功。 */
 var USB_PID_CDC = 0xFFFE;
+
+/* 机型闸门：唯一真机机型码。第 1 步只读校验成功后写入 sessionStorage，
+   第 2/3 步 runPack 下发前必须与它一致，避免机型不符时盲写 RAM。 */
+var EXPECTED_MODEL = "DSCD641";
+
+/* 是否已通过第 1 步机型只读校验（读到机型 === EXPECTED_MODEL）。
+   UI 层的安装按钮据此禁用；runPack 里还有一道同样的硬闸门作为兜底。 */
+function modelVerified(){
+  try { return ((window.__camModel || sessionStorage.getItem("camModel") || "") === EXPECTED_MODEL); }
+  catch (e){ return false; }
+}
 var usbDev = null;
 
 /* 在已授权设备里挑相机：优先服务模式，退而取串口模式 */
@@ -841,7 +858,11 @@ async function verifyBySerial(map, onStep){
 async function usbProbe(){
   var dev = await usbOpen();
   var p02 = await usbExchange(dev, pktShort(0x02), 0x03);
-  var model = String.fromCharCode.apply(null, Array.prototype.slice.call(p02, 0, 7));
+  /* 应答为 16 字节头：0x08 0x00 0xFF [cmd] payload... csum 0x00；
+     cmd 回显在第 3 字节（usbExchange 用 resp[3] 校验），机型串从第 4 字节起 7 字节。
+     旧 slice(0,7) 把 "08 00 FF 03" 头当机型，真机永远判不等 —— 这是"机型识别不是 DSCD641"的根因。 */
+  var model = String.fromCharCode.apply(null, Array.prototype.slice.call(p02, 4, 11)).replace(/\u0000+$/,"");
+  try { window.__camModel = model; sessionStorage.setItem("camModel", model); } catch (e){}
   await usbExchange(dev, pktShort(0x73), 0x74);
   await usbReadCbw(dev, pktFwBlock());
   var live = u16le(await usbReadCbw(dev, pktConfig(0x10, true)), 0x680);
@@ -849,12 +870,12 @@ async function usbProbe(){
   var saved11 = u16le(await usbReadCbw(dev, pktConfig(0x11, false)), 0x680);
   var speed = "unknown";
   try { speed = dev.speed || "unknown"; } catch (e){}
-  return { dev: dev, model: model, live: live, saved10: saved10, saved11: saved11, speed: speed };
+  return { dev: dev, model: model, modelRaw: Array.prototype.slice.call(p02, 0, 16), live: live, saved10: saved10, saved11: saved11, speed: speed };
 }
 
 async function usbSetSelector(value){
   var st = await usbProbe();
-  if (st.model !== "DSCD641") throw new Error("机型不是 DSCD641（读到 " + st.model + "）");
+  if (st.model !== EXPECTED_MODEL) throw new Error("机型不是 " + EXPECTED_MODEL + "（读到 " + st.model + "）");
   if (st.saved10 !== 0 || st.saved11 !== 0) throw new Error("EEPROM 存档不是原厂值，拒绝写入");
   if (value === 1 && st.live === 1) return { st: st, already: true };
   if (value === 1 && st.live !== 0) throw new Error("RAM 9340 当前为 " + st.live + "，非 0 非 1，拒绝写入");
@@ -1257,7 +1278,7 @@ function updateMulti(){
   var bE0 = $("btnMultiExport");
   if (bE0) bE0.disabled = !names.length;
   var bI = $("btnMultiInstall");
-  if (bI) bI.disabled = !(link && names.length);
+  if (bI) bI.disabled = !(link && names.length && modelVerified());
   return { names: names, an: an };
 }
 
@@ -1300,6 +1321,7 @@ document.addEventListener("DOMContentLoaded", function(){
       var st = await usbProbe();
       $("usbGrid").classList.remove("hide");
       $("kvModel").textContent = st.model;
+      try { log.info("model raw: " + Array.prototype.join.call(st.modelRaw, ",")); } catch (e){}
       $("kvSpeed").textContent = st.speed;
       $("kvLive").textContent = "0x" + st.live.toString(16).toUpperCase();
       $("kvSave").textContent = "0x" + st.saved10.toString(16).toUpperCase() + " / 0x" + st.saved11.toString(16).toUpperCase();
@@ -1307,10 +1329,11 @@ document.addEventListener("DOMContentLoaded", function(){
       $("kvEp").textContent = "FF/A0/B0 · EP " + usbEp(st.dev, "out") + " / " + usbEp(st.dev, "in");
       $("btnUsbEnable").disabled = false;
       $("btnUsbDisable").disabled = false;
-      if (st.model !== "DSCD641") say("usbMsg", "warn", "机型识别不是 DSCD641，请勿继续写入。");
+      if (st.model !== EXPECTED_MODEL) say("usbMsg", "warn", "机型识别不是 " + EXPECTED_MODEL + "（读到 " + st.model + "），请勿继续写入。");
       else if (st.live === 1) say("usbMsg", "ok", "RAM 9340 已经是 1 —— 串口已开启，保持开机拔插线即可进第 2 步。");
       else say("usbMsg", "ok", "只读校验通过。点下一步写入 <code>RAM 9340=1</code>。");
       log.ok("只读校验通过：model=" + st.model + " live=" + st.live);
+      try { if (linkReady()) setSerialBadge(true); } catch (e){}
     } catch (e){
       /* 相机已在串口模式：认到设备了，但没有厂商接口读寄存器。
          这种情况不该报「找不到兼容设备」，而该明确告诉用户直接去第 2 步。 */
@@ -1407,6 +1430,15 @@ document.addEventListener("DOMContentLoaded", function(){
      排最后。改动这里必须同步 tools/mls9txt.py 的 PRESETS 与 tools/s9direct.py 的 PACKS。 */
   async function runPack(names, label, msgId, okText, bar){
     msgId = msgId || "modeMsg";
+    /* 下发闸门：未通过第 1 步机型只读校验、或机型不符，一律拒绝。
+       第 2/3 步的串口写入此前没有任何机型校验，这是补上的那道锁。 */
+    var camModel = "";
+    try { camModel = window.__camModel || sessionStorage.getItem("camModel") || ""; } catch (e){}
+    if (camModel !== EXPECTED_MODEL){
+      say(msgId, "err", "机型校验未通过（当前=" + (camModel || "未知") + "），已拒绝下发。请先在第 1 步做一次只读校验，确认机型为 " + EXPECTED_MODEL + "。");
+      log.err("runPack 拒绝下发：机型 " + (camModel || "未知") + " ≠ " + EXPECTED_MODEL);
+      return;
+    }
     try {
       var built = buildLines(names);
       say(msgId, "info", "合计 " + built.writes + " 条写入，预计 " + (built.writes / S9.cps).toFixed(0) +
