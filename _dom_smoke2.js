@@ -113,7 +113,7 @@ const ck = (n, c, e) => c ? (pass++, console.log("PASS " + n)) : (fail++, consol
      "disabled=" + els.btnInstallPlan.disabled);
   ctx.window.__camModel = "";
   ctx.sessionStorage = { getItem: () => "", setItem: () => {} };
-  ck("M3 机型未知时给出可执行原因", /只读校验/.test(ctx.modelGateReason()), ctx.modelGateReason());
+  ck("M3 机型未知时给出可执行原因", /两条路|只读校验/.test(ctx.modelGateReason()), ctx.modelGateReason());
   ctx.window.__camModel = "DSCD641";
   ctx.refreshInstallButtons();
   ck("M4 机型通过后安装按钮放行", els.btnInstallPlan.disabled === false,
@@ -143,10 +143,17 @@ const ck = (n, c, e) => c ? (pass++, console.log("PASS " + n)) : (fail++, consol
   ctx.window.__camModel = "";
   ctx.rx = ""; ctx.rxDropped = 0;
   ctx.swrite = async function (s2){
-    if (/^mode\r$/.test(s2)) ctx.feedRx("DSCD641\r\n>");
+    if (/^(ver|version|model)\r$/.test(s2)) ctx.feedRx("Modelname: DC-S9\r\nVersion: 0210\r\n>");
   };
   var m1 = await ctx.probeModelViaSerial();
-  ck("P1 串口问询能取到 DSCD641", m1 === "DSCD641", "got=" + m1);
+  ck("P1 串口问询能取到机型（Modelname 形态）", m1 === "DC-S9", "got=" + m1);
+  ctx.window.__camModel = m1;
+  ck("P1b DC-S9 被认作机型校验通过", ctx.modelVerified() === true);
+  ctx.window.__camModel = "DSCD641";
+  ck("P1c DSCD641 仍然校验通过", ctx.modelVerified() === true);
+  ctx.window.__camModel = "DC-S5M2";
+  ck("P1d 别的机型仍然拒绝", ctx.modelVerified() === false);
+  ctx.window.__camModel = "";
   ctx.swrite = async function (){ /* 相机不回 */ };
   ctx.rx = "";
   var m2 = await ctx.probeModelViaSerial();

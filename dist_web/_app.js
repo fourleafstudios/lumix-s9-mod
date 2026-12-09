@@ -534,6 +534,35 @@ function refreshInstallButtons(){
     bI.disabled = !(on && modelVerified() && n > 0);
   }
   try { renderGate(); } catch (e){}
+  /* 机型未过闸门时，始终给一个可点的出口 —— 不能只在某一次连接里出现，
+     否则提示被后续 say() 覆盖后用户就失去入口了。 */
+  try { ensureModelButton(); } catch (e){}
+}
+
+function ensureModelButton(){
+  if (modelVerified()) return;
+  if (document.getElementById("btnModelViaSerial")) return;
+  var box = document.getElementById("serialMsg");
+  if (!box) return;
+  var b = document.createElement("button");
+  b.id = "btnModelViaSerial";
+  b.className = "blue";
+  b.textContent = "从串口读取机型";
+  b.style.marginTop = "8px";
+  b.onclick = async function(){
+    b.disabled = true; b.textContent = "正在问…";
+    var m = await probeModelViaSerial();
+    if (m){
+      window.__camModel = m;
+      try { sessionStorage.setItem("camModel", m); } catch (e){}
+      refreshInstallButtons();
+      say("serialMsg", "ok", "从串口读到机型 <b>" + m + "</b>，校验通过，安装按钮已放行。");
+    } else {
+      b.disabled = false; b.textContent = "从串口读取机型";
+      say("serialMsg", "err", "串口没有回型号（ver / version / model 三条都试过了）。请把下方日志里这几次的原始回包发给我。");
+    }
+  };
+  box.appendChild(b);
 }
 function setSerialBadge(on){
   var b = document.getElementById("serialBadge");
@@ -617,9 +646,13 @@ var EXPECTED_MODEL = "DSCD641";
 
 /* 是否已通过第 1 步机型只读校验（读到机型 === EXPECTED_MODEL）。
    UI 层的安装按钮据此禁用；runPack 里还有一道同样的硬闸门作为兜底。 */
+/* 机型有两种真身：服务模式 CMD 0x02 的 "DSCD641"，和串口命令给出的 "DC-S9"。
+   两者都指同一台机器，谁先读到用谁。 */
 function modelVerified(){
-  try { return ((window.__camModel || sessionStorage.getItem("camModel") || "") === EXPECTED_MODEL); }
-  catch (e){ return false; }
+  try {
+    var m = (window.__camModel || sessionStorage.getItem("camModel") || "").toUpperCase().replace(/\s+/g, "");
+    return m === EXPECTED_MODEL || m === "DC-S9";
+  } catch (e){ return false; }
 }
 
 /* 机型闸门没通过时的可读原因 + 自动补救。
@@ -634,17 +667,23 @@ var MODEL_CMD_CONTESTED = false;
 
 async function probeModelViaSerial(){
   if (!linkReady()) return null;
-  var base = rxAbs();
-  var CMD = "mode\r";
-  try { await swrite(CMD); } catch (e){ return null; }
-  var t0 = Date.now(), buf = "";
-  while (Date.now() - t0 < 2000){
-    await sleep(120);
-    buf = rx.slice(Math.max(0, base - rxDropped));
-    var m = buf.match(/DSC[0-9A-Z]{4,6}/);
-    if (m) return m[0];
-    /* 相机对未知命令可能只回 > 或 error，那就是不支持，别死等 */
-    if (buf.length > 400) break;
+  /* mlconsole.py 实测可用的三条身份命令，依次试；哪条回 Modelname 就用哪条 */
+  var CMDS = ["ver", "version", "model"];
+  for (var ci = 0; ci < CMDS.length; ci++){
+    var base = rxAbs();
+    try { await swrite(CMDS[ci] + "\r"); } catch (e){ return null; }
+    var t0 = Date.now(), buf = "";
+    while (Date.now() - t0 < 1800){
+      await sleep(120);
+      buf = rx.slice(Math.max(0, base - rxDropped));
+      /* 服务模式 CMD 0x02 给 "DSCD641"，串口命令给 "Modelname: DC-S9"，两种都认 */
+      var m = buf.match(/DSC[0-9A-Z]{4,6}/);
+      if (m){ window.__camModelRaw = m[0]; log.ok("串口 " + CMDS[ci] + " → " + m[0]); return m[0]; }
+      var m2 = buf.match(/Modelname:\s*(DC-[A-Z0-9]+)/i);
+      if (m2){ window.__camModelRaw = m2[1]; log.ok("串口 " + CMDS[ci] + " → " + m2[1]); return m2[1]; }
+      if (buf.length > 600) break;
+    }
+    log.info("串口 " + CMDS[ci] + " 无型号回包，试下一条");
   }
   return null;
 }
@@ -692,8 +731,8 @@ function renderUsbGrid(st){
 function modelGateReason(){
   var m = "";
   try { m = window.__camModel || sessionStorage.getItem("camModel") || ""; } catch (e){}
-  if (!m) return "还没有做第 1 步「只读校验」，机型未知。请先点第 1 步的「连接并只读校验」（只读，不写任何东西）。";
-  return "机型校验未通过：读到 " + m + "，要求 " + EXPECTED_MODEL + "。";
+  if (!m) return "机型未知：两条路都还没成功过（第 1 步 WebUSB 与串口问询）。";
+  return "机型校验未通过：读到 " + m + "，要求 " + EXPECTED_MODEL + " 或 DC-S9。";
 }
 var usbDev = null;
 
@@ -1579,7 +1618,7 @@ document.addEventListener("DOMContentLoaded", function(){
       var mv = await ensureModelVerified();
       setSerialBadge(true);
       try { renderGate(); } catch (e){}
-      if (!mv){
+      if (!mv && !document.getElementById("btnModelViaSerial")){
         say("serialMsg", "warn",
             "串口通了，但<b>机型还没校验</b>——安装按钮保持禁用（防止机型不符时盲写 RAM）。<br />" +
             "两种解法任选：<br />" +
