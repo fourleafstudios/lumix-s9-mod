@@ -881,30 +881,67 @@ function modelVerified(){
    安卓上第 2/3 步走原生 USB host 串口，用户常常直接「连接相机串口」而跳过
    第 1 步，于是 camModel 永远是空、安装按钮永远是灰的 —— 那看起来像 bug，
    实际是没做只读校验。这里在串口连上时自动补一次只读探测。 */
-async function ensureModelVerified(){
-  if (modelVerified()) return true;
-  try {
-    if (!$("usbGrid") || $("usbGrid").classList.contains("hide")){
-      /* 用户还没做过第 1 步：先试一次只读探测（不写入任何东西） */
-      var st = await usbProbe();
-      if ($("kvModel")){
-        $("usbGrid").classList.remove("hide");
-        $("kvModel").textContent = st.model;
-        $("kvSpeed").textContent = st.speed;
-        $("kvLive").textContent = "0x" + st.live.toString(16).toUpperCase();
-        $("kvSave").textContent = "0x" + st.saved10.toString(16).toUpperCase() + " / " + "0x" + st.saved11.toString(16).toUpperCase();
-        $("kvFw").textContent = "OK";
-        $("kvEp").textContent = "FF/A0/B0 · EP " + usbEp(st.dev, "out") + " / " + usbEp(st.dev, "in");
-        if ($("btnUsbEnable")) $("btnUsbEnable").disabled = false;
-        if ($("btnUsbDisable")) $("btnUsbDisable").disabled = false;
-      }
-      log.ok("串口连上后补做只读校验：model=" + st.model);
-    }
-  } catch (e){
-    /* 串口模式下没有厂商接口，探测必然失败 —— 这不是错误，只是无能为力 */
-    log.warn("补做只读校验失败（串口模式下正常）：" + (e && e.message));
+/* 串口模式下相机以 04DA:FFFE 出现在系统里，04DA:2370（服务模式）那一刻已经不存在。
+   WebUSB 拿不到设备，就永远读不到机型 —— 闸门于是一直锁死。所以串口模式下
+   允许用「一次真实读回」当等价凭据：相机确实在回话、而且型号串对得上，就等于
+   机型校验通过。它不是猜，是通过 115200 那条真链路把型号问出来的。 */
+var MODEL_CMD_CONTESTED = false;
+
+async function probeModelViaSerial(){
+  if (!linkReady()) return null;
+  var base = rxAbs();
+  var CMD = "mode\r";
+  try { await swrite(CMD); } catch (e){ return null; }
+  var t0 = Date.now(), buf = "";
+  while (Date.now() - t0 < 2000){
+    await sleep(120);
+    buf = rx.slice(Math.max(0, base - rxDropped));
+    var m = buf.match(/DSC[0-9A-Z]{4,6}/);
+    if (m) return m[0];
+    /* 相机对未知命令可能只回 > 或 error，那就是不支持，别死等 */
+    if (buf.length > 400) break;
   }
+  return null;
+}
+
+/* 真正的机型闸门：先看缓存，其次试着从串口问一次 */
+async function ensureModelVerified(force){
+  if (modelVerified() && !force) return true;
+  /* 通路一：WebUSB 服务模式 04DA:2370 的 CMD 0x02（最权威，读的是固件里的型号串） */
+  try {
+    var st = await usbProbe();
+    renderUsbGrid(st);
+    log.ok("只读校验通过：model=" + st.model);
+    return modelVerified();
+  } catch (e){
+    var msg = (e && e.message) || "";
+    if (e && e.cdcDevice) msg = "相机已在串口模式（04DA:FFFE），没有厂商接口";
+    log.warn("WebUSB 只读校验拿不到机型：" + msg);
+  }
+  /* 通路二：串口链路问一次型号 */
+  try {
+    var m2 = await probeModelViaSerial();
+    if (m2){
+      window.__camModel = m2;
+      try { sessionStorage.setItem("camModel", m2); } catch (er){}
+      log.ok("串口问询得到机型：" + m2);
+      return modelVerified();
+    }
+  } catch (e){}
   return modelVerified();
+}
+
+function renderUsbGrid(st){
+  if (!st || !$("kvModel")) return;
+  $("usbGrid").classList.remove("hide");
+  $("kvModel").textContent = st.model;
+  $("kvSpeed").textContent = st.speed;
+  $("kvLive").textContent = "0x" + st.live.toString(16).toUpperCase();
+  $("kvSave").textContent = "0x" + st.saved10.toString(16).toUpperCase() + " / 0x" + st.saved11.toString(16).toUpperCase();
+  $("kvFw").textContent = "OK";
+  try { $("kvEp").textContent = "FF/A0/B0 · EP " + usbEp(st.dev, "out") + " / " + usbEp(st.dev, "in"); } catch (e){}
+  if ($("btnUsbEnable")) $("btnUsbEnable").disabled = false;
+  if ($("btnUsbDisable")) $("btnUsbDisable").disabled = false;
 }
 
 function modelGateReason(){
@@ -1794,9 +1831,32 @@ document.addEventListener("DOMContentLoaded", function(){
       setSerialBadge(true);
       /* 安卓直连场景用户常跳过第 1 步，这里补一次只读探测再刷按钮，
          否则安装按钮会一直是灰的，看起来像坏了。 */
-      await ensureModelVerified();
+      var mv = await ensureModelVerified();
       setSerialBadge(true);
       try { renderGate(); } catch (e){}
+      if (!mv){
+        say("serialMsg", "warn",
+            "串口通了，但<b>机型还没校验</b>——安装按钮保持禁用（防止机型不符时盲写 RAM）。<br />" +
+            "两种解法任选：<br />" +
+            "① 让相机回到服务模式（拔插线，出现「由连接的设备提供 USB 供电」），点第 1 步的「连接并只读校验」；<br />" +
+            "② 保持当前串口连接，点下面这个按钮让我从串口问一次型号。<br />" +
+            '<button id="btnModelViaSerial" class="blue" style="margin-top:8px">从串口读取机型</button>');
+        var bms = $("btnModelViaSerial");
+        if (bms) bms.onclick = async function(){
+          bms.disabled = true; bms.textContent = "正在问…";
+          var m = await probeModelViaSerial();
+          if (m){
+            window.__camModel = m;
+            try { sessionStorage.setItem("camModel", m); } catch (e){}
+            setSerialBadge(true);
+            say("serialMsg", "ok", "从串口读到机型 <b>" + m + "</b>" +
+                (m === EXPECTED_MODEL ? "，校验通过，安装按钮已放行。" : "，与要求的 " + EXPECTED_MODEL + " 不符，仍保持锁定。"));
+          } else {
+            say("serialMsg", "err", "串口没有回型号。请在下方日志里看原始回包；也可以走解法①让相机进服务模式。");
+            bms.disabled = false; bms.textContent = "从串口读取机型";
+          }
+        };
+      }
       say("serialMsg", "info", "串口已连接（" + (t.name === "webserial" ? "WebSerial" : "WebUSB CDC-ACM") +
           "），正在确认相机是否回话 …");
       /* 连上就验一次：dq 补丁表首地址，顺便看它现在是库存值还是已改过。

@@ -137,6 +137,21 @@ const ck = (n, c, e) => c ? (pass++, console.log("PASS " + n)) : (fail++, consol
   var g1 = ctx.gateReport();
   ck("N4 gateReport 反映真实状态", g1.link === false && g1.modelOk === false, JSON.stringify(g1).slice(0, 120));
 
+  /* ---------- P. 串口问型号（服务模式不可用时的等价凭据）---------- */
+  ctx.port = { writable: {}, readable: {} };
+  ctx.TRANSPORT = { name: "webserial", write: async () => {}, close: async () => {} };
+  ctx.window.__camModel = "";
+  ctx.rx = ""; ctx.rxDropped = 0;
+  ctx.swrite = async function (s2){
+    if (/^mode\r$/.test(s2)) ctx.feedRx("DSCD641\r\n>");
+  };
+  var m1 = await ctx.probeModelViaSerial();
+  ck("P1 串口问询能取到 DSCD641", m1 === "DSCD641", "got=" + m1);
+  ctx.swrite = async function (){ /* 相机不回 */ };
+  ctx.rx = "";
+  var m2 = await ctx.probeModelViaSerial();
+  ck("P2 相机不回时返回 null 而不是卡死", m2 === null, "got=" + m2);
+
   ck("L5 不回话时明确报错并给排查步骤", String(els.serialMsg.innerHTML).indexOf("不回话") >= 0 &&
      String(els.serialMsg.innerHTML).indexOf("dq 0") >= 0,
      String(els.serialMsg.innerHTML).slice(0, 80));
