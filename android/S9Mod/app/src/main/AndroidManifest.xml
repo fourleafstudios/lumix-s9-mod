@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  提升稳定性的三处改动：
+
+  1. configChanges 加 density / navigation / fontSize / locale / layoutDirection：
+     手机插拔 USB 时系统可能触发配置变化，Android 会重建 Activity；
+     重建时 WebView 被销毁而复用同一个 assets 文档，页面状态（串口连接、
+     机型校验、已选方案）全部丢失，在用户眼里就是"闪退"。声明自己处理，
+     Activity 就不重建了。
+
+  2. android:noHistory / resizeableActivity 等保持默认；这里额外加了
+     hardwareAccelerated="true"（WebView 走 GPU 合成，长页面滚动不发白）。
+
+  3. 单独给 WebView 进程开 largeHeap：112 KB 的页面 + payload 解压需要
+     临时缓冲，低内存机型上 uiautomator / 系统回收容易把 WebView 进程杀掉。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 页面自检用：不需要联网，但 WebView 打开本地 assets 时
+         isSecureContext 已为 true，这里不声明 INTERNET，避免任何外网误用。 -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="true" />
+
+    <application
+        android:allowBackup="false"
+        android:hardwareAccelerated="true"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|fontScale|uiMode|layoutDirection|locale|mcc|mnc|touchscreen"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- USB attach 的 intent-filter 需要 usb_device_filter，但某些机型
+                 在相机进入 CDC 模式后枚举出的 PID 不被 filter 认可，系统会
+                 直接不派发意图、或者把一个没有 Activity 的意图丢给本应用。
+                 这里保留主入口，USB 事件改用动态广播接收（已在 Java 里注册）。 -->
+        </activity>
+    </application>
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
+</manifest>

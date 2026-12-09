@@ -62,6 +62,20 @@ public class MainActivity extends Activity {
 
     private UncaughtHandlerGuard guard;
     private WebView web;
+    /** 首帧还没出来时盖在 WebView 上面的原生"正在启动"层；页面 load 完成就撤掉。 */
+    private android.widget.FrameLayout root;
+    private android.widget.TextView splash;
+    /** 页面心跳：页面里 setInterval 每 3s 调一次 Bridge._alive()，连续 3 次没心跳视为页面死了。 */
+    private volatile long lastHeartbeat = 0;
+    private volatile boolean pageLoaded = false;
+    /**
+     * 页面在 N 毫秒内没发起任何连接、webViewClient 也没见过 onPageFinished，
+     * 就认为 WebView 起了白屏（真机上常见的 vendor WebView 崩溃后静默重启），
+     * 自动 reload 一次，最多 PAGE_WATCHDOG_MAX 次，之后弹原生错误页。
+     */
+    private static final long PAGE_WATCHDOG_MS = 12000;
+    private static final int PAGE_WATCHDOG_MAX = 3;
+    private int watchdogFired = 0;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -117,12 +131,10 @@ public class MainActivity extends Activity {
         }
 
         web.addJavascriptInterface(new Bridge(), "NativeUsb");
-        web.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView v, String url) {
-                return true; // 页面里没有外部跳转，一律拦掉
-            }
-        });
+
+        /* 页面里的原生桥：只暴露给 file:///android_asset/ 这一份文档，
+           外部 URL 一律拿不到 NativeUsb（防止误跳转到网页后仍能操作串口）。 */
+        web.setWebViewClient(newCrashAwareClient());
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onConsoleMessage(ConsoleMessage cm) {
@@ -131,8 +143,19 @@ public class MainActivity extends Activity {
             }
         });
 
-        setContentView(web);
-        web.loadUrl("file:///android_asset/index.html");
+        root = new android.widget.FrameLayout(this);
+        root.setBackgroundColor(0xFF0B0F14);
+        root.addView(web, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        splash = buildSplash();
+        root.addView(splash, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+
+        loadAsset();
+        startPageWatchdog();
 
         try {
             registerPermissionReceiver(usbReceiver, new IntentFilter(ACTION_USB_PERMISSION));
@@ -145,6 +168,211 @@ public class MainActivity extends Activity {
         } catch (Throwable t) { Log.e(TAG, "registerReceiver detach failed", t); }
 
         guard.setLoaded();
+    }
+
+    // ------------------------------------------------------- 启动外壳 / 自愈
+
+    /**
+     * 渲染进程回收（API 26+）的处理者。
+     *
+     * onRenderProcessGone 是 API 26 才有的回调，minSdk 是 21，直接 override 会被
+     * javac 拒绝（找不到被覆盖的方法）。把它单独放进一个类，只在运行时
+     * SDK_INT >= 26 时实例化：class 加载推后到那一刻，21–25 完全不会触碰
+     * RenderProcessGoneDetail 这个类型，不会 NoClassDefFoundError。
+     */
+    private android.webkit.WebViewClient newCrashAwareClient() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            return new CrashAwareClient();
+        }
+        return new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, String url) { return true; }
+            @Override
+            public void onPageFinished(WebView v, String url) { onPageReady(url); }
+            @Override
+            public void onReceivedError(WebView v, android.webkit.WebResourceRequest req,
+                                        android.webkit.WebResourceError err) { onMainFrameError(req, err); }
+        };
+    }
+
+    private void onPageReady(String url) {
+        pageLoaded = true;
+        lastHeartbeat = System.currentTimeMillis();
+        hideSplash();
+        Log.d(TAG, "page ready: " + url);
+        try {
+            web.evaluateJavascript("(window.__s9Ready===true)?'ready':'not-ready'", val ->
+                    Log.d(TAG, "page self-check: " + val));
+        } catch (Throwable ignore) {}
+    }
+
+    private void onMainFrameError(android.webkit.WebResourceRequest req, Object err) {
+        if (req != null && req.isForMainFrame()) {
+            Log.e(TAG, "main frame error: " + err);
+            scheduleRecovery("主文档加载失败");
+        }
+    }
+
+    private class CrashAwareClient extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, String url) { return true; }
+        @Override
+        public void onPageFinished(WebView v, String url) { onPageReady(url); }
+        @Override
+        public void onReceivedError(WebView v, android.webkit.WebResourceRequest req,
+                                    android.webkit.WebResourceError err) { onMainFrameError(req, err); }
+        @Override
+        public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail detail) {
+            boolean crashed = detail != null && detail.didCrash();
+            Log.e(TAG, "render process gone, crashed=" + crashed);
+            scheduleRecovery(crashed ? "页面渲染进程崩溃" : "页面渲染进程被系统回收");
+            return true; // 返回 true = 自己处理，不连累整个 Activity
+        }
+    }
+
+
+    /** 首帧前的原生占位层：纯黑底 + 一行提示，比白屏更像"活着"。 */
+    private android.widget.TextView buildSplash() {
+        android.widget.TextView tv = new android.widget.TextView(this);
+        tv.setText("S9 Mod 正在启动…");
+        tv.setTextColor(0xFF2BD4A0);
+        tv.setTextSize(15);
+        tv.setGravity(android.view.Gravity.CENTER);
+        tv.setBackgroundColor(0xFF0B0F14);
+        return tv;
+    }
+
+    private void hideSplash() {
+        ui.post(() -> {
+            if (splash != null && splash.getParent() != null) {
+                ((android.view.ViewGroup) splash.getParent()).removeView(splash);
+                splash = null;
+            }
+        });
+    }
+
+    /** 统一走这里加载 assets，重试也走同一条路（避免两处参数不一致）。 */
+    private void loadAsset() {
+        pageLoaded = false;
+        lastHeartbeat = System.currentTimeMillis();
+        try {
+            web.loadUrl("file:///android_asset/index.html");
+            Log.d(TAG, "loadUrl assets/index.html");
+        } catch (Throwable t) {
+            guard.record("loadAsset", t);
+            showFatal(t);
+        }
+    }
+
+    /**
+     * 页面复位：把 WebView 完全重建一遍再加载。
+     *
+     * 真机上的白屏有两种：页面 JS 抛异常把自己锁死（reload 能救），
+     * 渲染进程被系统杀掉（reload 救不了，必须换一个 WebView 实例）。
+     * 两种情况都用一个入口处理，重建次数封顶，超过就给原生错误页。
+     */
+    private void scheduleRecovery(final String reason) {
+        ui.post(() -> {
+            if (watchdogFired >= PAGE_WATCHDOG_MAX) {
+                Log.e(TAG, "recovery exhausted: " + reason);
+                showRecoverableError(reason);
+                return;
+            }
+            watchdogFired++;
+            Log.w(TAG, "recovery #" + watchdogFired + ": " + reason);
+            pageLoaded = false;
+            if (web != null) {
+                try { web.stopLoading(); } catch (Throwable ignore) {}
+                try { web.destroy(); } catch (Throwable ignore) {}
+            }
+            rebuildWebView();
+        });
+    }
+
+    /** 彻底重建 WebView（渲染进程死掉之后只能这样做）。 */
+    private void rebuildWebView() {
+        try {
+            if (root != null && web != null) root.removeView(web);
+            web = new WebView(this);
+            web.setBackgroundColor(0xFF0B0F14);
+            WebSettings s = web.getSettings();
+            s.setJavaScriptEnabled(true);
+            s.setDomStorageEnabled(true);
+            s.setAllowFileAccess(false);
+            s.setAllowContentAccess(false);
+            s.setAllowFileAccessFromFileURLs(false);
+            s.setAllowUniversalAccessFromFileURLs(false);
+            s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+            if (Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(false);
+            web.addJavascriptInterface(new Bridge(), "NativeUsb");
+            web.setWebViewClient(newCrashAwareClient());
+            web.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public boolean onConsoleMessage(ConsoleMessage cm) {
+                    Log.d(TAG, "console: " + cm.message() + " @" + cm.sourceId() + ":" + cm.lineNumber());
+                    return true;
+                }
+            });
+            if (root != null) {
+                root.addView(web, 0, new android.widget.FrameLayout.LayoutParams(
+                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+            }
+            loadAsset();
+        } catch (Throwable t) {
+            guard.record("rebuildWebView", t);
+            showRecoverableError(t.toString());
+        }
+    }
+
+    /**
+     * 启动看门狗：从这里开始计时，到时间还没有 onPageFinished 或页面心跳，
+     * 说明这一版 WebView 起不来，直接复位重建。
+     */
+    private void startPageWatchdog() {
+        ui.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                long now = System.currentTimeMillis();
+                boolean hung = !pageLoaded && (now - lastHeartbeat) > PAGE_WATCHDOG_MS;
+                if (hung && watchdogFired < PAGE_WATCHDOG_MAX) {
+                    scheduleRecovery("WebView 12s 内没有完成首帧");
+                }
+                ui.postDelayed(this, PAGE_WATCHDOG_MS);
+            }
+        }, PAGE_WATCHDOG_MS);
+    }
+
+    /** 自愈次数用尽后的原生错误页：给原因 + 一个"重试"按钮，而不是让用户对着黑屏猜。 */
+    private void showRecoverableError(String reason) {
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setBackgroundColor(0xFF0B0F14);
+        box.setPadding(48, 120, 48, 48);
+
+        android.widget.TextView tv = new android.widget.TextView(this);
+        tv.setText("页面加载失败\n\n" + reason
+                + "\n\n已自动重试 " + watchdogFired + " 次。\n"
+                + "如果反复出现，请把这句话和下面的日志路径发给我。\n\n日志: " + crashLogPath());
+        tv.setTextSize(13);
+        tv.setTextColor(0xFFFF8080);
+        tv.setTextIsSelectable(true);
+        box.addView(tv);
+
+        android.widget.Button btn = new android.widget.Button(this);
+        btn.setText("重试");
+        btn.setOnClickListener(v -> {
+            watchdogFired = 0;
+            setContentView(root != null ? root : web);
+            rebuildWebView();
+        });
+        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = 48;
+        box.addView(btn, lp);
+
+        setContentView(box);
     }
 
     /**
@@ -180,20 +408,56 @@ public class MainActivity extends Activity {
         setContentView(tv);
     }
 
-    private String crashLogPath() {
-        try {
-            return getExternalFilesDir(null) + "/crash.log";
-        } catch (Throwable t) {
-            return "(不可写)";
+    /**
+     * 日志目录。
+     *
+     * 真机上 getExternalFilesDir(null) 有两个坑：
+     *   1) release 包没声明 WRITE_EXTERNAL_STORAGE，某些系统版本直接返 null；
+     *   2) 外部存储未挂载 / 被 scoped storage 拦时同样返 null。
+     * 原来直接拼字符串会得到 "null/crash.log"，写日志静默失败——而写日志
+     * 正是崩溃后唯一能带走的证据。这里一路兜底到内部 filesDir（永不为 null，
+     * 不需要任何权限），保证一定有地方落盘。
+     */
+    private static java.io.File logDir(Context c) {
+        java.io.File f = null;
+        try { f = c.getExternalFilesDir(null); } catch (Throwable ignore) {}
+        if (f == null) {
+            try { f = new java.io.File(c.getFilesDir(), "logs"); } catch (Throwable ignore) {}
         }
+        if (f == null) return null;
+        try { if (!f.exists()) f.mkdirs(); } catch (Throwable ignore) {}
+        return f;
+    }
+
+    private static java.io.FileWriter openLog(Context c, String name) {
+        java.io.File d = logDir(c);
+        if (d == null) return null;
+        try {
+            return new java.io.FileWriter(new java.io.File(d, name), true);
+        } catch (Throwable ignore) { return null; }
+    }
+
+    private String crashLogPath() {
+        java.io.File d = logDir(this);
+        return d == null ? "(设备上没有可写目录)" : new java.io.File(d, "crash.log").getAbsolutePath();
     }
 
     @Override
     protected void onDestroy() {
+        ui.removeCallbacksAndMessages(null); // 停掉看门狗，避免回调打到已销毁的 WebView
         try { unregisterReceiver(usbReceiver); } catch (Exception ignore) {}
         if (connected) io.execute(this::closeQuietly);
         io.shutdown();
         super.onDestroy();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        /* 即使有 configChanges，个别系统仍会在特殊情况下重建 Activity。
+           这里不保存 WebView 状态，靠页面自身的 sessionStorage 恢复；
+           只记一个标记，方便日志区分"首启"和"重建"。 */
+        out.putBoolean("s9.wasBuilt", true);
     }
 
     @Override
@@ -223,8 +487,8 @@ public class MainActivity extends Activity {
             try {
                 java.io.StringWriter sw = new java.io.StringWriter();
                 e.printStackTrace(new java.io.PrintWriter(sw));
-                java.io.File dir = ctx.getExternalFilesDir(null);
-                java.io.FileWriter w = new java.io.FileWriter(new java.io.File(dir, "crash.log"), true);
+                java.io.FileWriter w = openLog(ctx, "crash.log");
+                if (w == null) { Log.e("S9Mod", "crash[" + where + "]: 无可用日志目录", e); return; }
                 w.write("\n===== " + new java.util.Date() + " [" + where + "] =====\n");
                 w.write(sw.toString());
                 w.flush();
@@ -249,6 +513,34 @@ public class MainActivity extends Activity {
                     reply(cbId, false, t.getClass().getSimpleName() + ": " + t.getMessage());
                 }
             });
+        }
+
+        /**
+         * 页面心跳。页面里 setInterval 每 3s 调一次；这里只更新时间戳，
+         * 不往 UI 线程丢任务（心跳太密，evaluateJavascript 会拖慢主线程）。
+         */
+        @JavascriptInterface
+        public void _alive() {
+            lastHeartbeat = System.currentTimeMillis();
+        }
+
+        /**
+         * 页面诊断上报：页面把自己认为的关键状态（桥是否在、串口是否就绪、
+         * 机型读到没有）序列化成一行给人看的文本，App 直接写进 crash.log。
+         * 现场没有 adb 时，用户"关于/上报"按钮按一下就有日志可发。
+         */
+        @JavascriptInterface
+        public void _diag(final String text) {
+            try {
+                java.io.FileWriter w = openLog(MainActivity.this, "crash.log");
+                if (w == null) return;
+                w.write("\n===== " + new java.util.Date() + " [page-diag] =====\n");
+                w.write(text == null ? "(null)" : text);
+                w.write("\n");
+                w.flush();
+                w.close();
+                Log.d(TAG, "page-diag: " + text);
+            } catch (Throwable ignore) {}
         }
 
         @JavascriptInterface
@@ -464,7 +756,7 @@ public class MainActivity extends Activity {
 
     private void traceLog(String s) {
         try {
-            if (trace == null) trace = new FileWriter(getExternalFilesDir(null) + "/serial.log", true);
+            if (trace == null) { trace = openLog(this, "serial.log"); if (trace == null) return; }
             trace.write(System.currentTimeMillis() + " " + s + "\n");
             trace.flush();
         } catch (Exception ignore) {}

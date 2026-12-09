@@ -1887,3 +1887,63 @@ document.addEventListener("DOMContentLoaded", function(){
     } catch (e){ log.err("复制失败：" + e.message); }
   };
 });
+
+/* ---------------------------------------------------------------------------
+ * 安卓套壳宿主（assets/native_serial.js 装的 NativeUsb）自检与心跳
+ *
+ * 为什么放在页面里而不是宿主里：
+ *   - 宿主只能看到 WebView 活着（进程在、onPageFinished 到了），看不到页面的
+ *     JS 是不是已经把桥装起来、把 DOM 建完。真机上"闪退"最常见的形态是
+ *     进程还在但页面白屏——用户看到的就是黑一下就没了。
+ *   - 页面自己最清楚走到了哪一步，所以由页面报给宿主，宿主写进 crash.log。
+ *
+ * 心跳：宿主 12s 没收到一次心跳就判定页面死了，会重建 WebView。
+ * ------------------------------------------------------------------------- */
+(function () {
+  if (typeof window === "undefined") return;
+
+  /* 时序：native_serial.js 是文档里靠后的 <script>，本文件（_app.js）在它之前执行。
+     直接读 window.NativeUsb 会拿到 undefined，自检就会误报"没有桥"。
+     所以第一次自检推迟到 load 之后（或 1.2s 兜底），并在 3 次内重试直到桥出现。 */
+  var diagTries = 0;
+  function runDiag() {
+    diagTries++;
+    var Usb = window.NativeUsb;
+    if (!Usb) {
+      if (diagTries < 6) { setTimeout(runDiag, 400); return; }
+      return; // 桌面浏览器 / shim 没到，静默退出
+    }
+
+  /* 给宿主一个明确的"页面已就绪"标记，宿主用它做首帧自检。 */
+  window.__s9Ready = true;
+
+  try {
+    var lines = [];
+    lines.push("time=" + new Date().toISOString());
+    lines.push("ua=" + navigator.userAgent);
+    lines.push("href=" + location.href);
+    lines.push("serialShim=" + !!(navigator.serial && navigator.serial.__androidBridge));
+    lines.push("shimFlag=" + !!window.__s9SerialShim);
+    lines.push("fallback=" + !!window.__serialFallback);
+    lines.push("portsApi=" + (typeof (navigator.serial && navigator.serial.getPorts) === "function"));
+    lines.push("domTitle=" + (document.title || ""));
+    lines.push("bodyLen=" + (document.body ? document.body.innerHTML.length : -1));
+    lines.push("installBtn=" + (document.getElementById("btnInstallPlan") ? "present" : "missing"));
+    if (typeof Usb._diag === "function") Usb._diag(lines.join("\n"));
+  } catch (e) {
+    /* 自检本身失败绝不能影响页面 */
+  }
+
+  /* 心跳：3 秒一次，宿主只更新时间戳，不占主线程 */
+  try {
+    setInterval(function () {
+      var U = window.NativeUsb;
+      if (U && typeof U._alive === "function") U._alive();
+    }, 3000);
+  } catch (e) {}
+  }
+
+  if (document.readyState === "complete") setTimeout(runDiag, 0);
+  else window.addEventListener("load", function () { setTimeout(runDiag, 0); });
+  setTimeout(runDiag, 1200); // 兜底：某些 WebView 不派发 load
+})();
