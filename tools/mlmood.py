@@ -202,7 +202,7 @@ VERIFIED_STAGES = {
     },
     "X422_4K_5994p": {
         "track": "Track X4 · H.264 10-bit 4:2:2（编码器标准几何）",
-        "desc": "4K 3840x2160 @59.94p H.264 High 4:2:2 200M：像素率 497.2 MP/s = 原厂编码器已验证上限 1.00x；等比裁切，零纵横失真",
+        "desc": "4K Open Gate 3840x2160 @59.94p H.264 High 4:2:2 200M：3:2 全幅 5952x3968 压入 16:9（取景边界与 6K OG 一致，回放需 -aspect 3:2 remux）；像素率 497.2 MP/s = 原厂编码器已验证上限 1.00x",
         "evidence": "P1057925.MOV: H.264 High 4:2:2 3840x2160 yuv422p10le 59.940p(60000/1001) 190.5 Mbps 540帧/9.0s；status OTHER 0（编码器全盘接受），起停正常",
         "menu": "MOV · 4K (3840x2160) 59.94p · H.264 10-bit 4:2:2 · 200M [NTSC]，切走再切回一次",
         "install": [PY, str(HERE / "mlmode_s9_422_exp.py"), "install", "x422_4k_5994p", "--force"],

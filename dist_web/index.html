@@ -1444,7 +1444,7 @@ var MODE_SPEC = {
   "cs4k_83":        { n:"4K XP 8:3 48–60p 200m",          out:"3840×1440 / 4096×1536 @48/50/60p", menu:"MOV / C4K · 4K 50 / 59.94 / 48p",   note:"关 E-防抖" },
   "cs6k_25p":       { n:"6K CS 2.37:1 24–30p 200m",       out:"5952×2512 @24 / 25 / 30p",         menu:"MOV · 6K 25 / 24 / 29.97p",         note:"25p 需 PAL（NTSC 为 29.97/23.98）" },
   "x422_4k_og_50p": { n:"4K OG 3:2 变形 4:2:2 50p 200m",  out:"3840×2160 @50p（DAR 3:2 需 remux）", menu:"MOV · 4K 50p（H.264 10-bit 4:2:2）", note:"H.264 10-bit 4:2:2 / yuv422p10le；3:2 取景压扁属预期" },
-  "x422_4k_5994p":  { n:"4K 4:2:2 60p 200m（实测 PASS）",  out:"3840×2160 @59.94p（60000/1001）", menu:"MOV · 4K 59.94p（H.264 10-bit 4:2:2 · 200M · NTSC）", note:"H.264 High 4:2:2 / yuv422p10le / 190.5 Mbps；等比裁切零变形；像素率 497.2 MP/s = 原厂编码器上限 1.00x" }
+  "x422_4k_5994p":  { n:"4K OG 3:2 变形 4:2:2 60p 200m（实测 PASS）",  out:"3840×2160 @59.94p（DAR 3:2 需 remux）", menu:"MOV · 4K 59.94p（H.264 10-bit 4:2:2 · 200M · NTSC）", note:"H.264 High 4:2:2 / yuv422p10le / 190.5 Mbps；3:2 全幅压入 16:9，取景边界与 6K OG 一致；像素率 497.2 MP/s = 原厂编码器上限 1.00x" }
 };
 function renderModes(){
   var sel = $("modeSel");
