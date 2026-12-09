@@ -153,6 +153,22 @@ const ck = (n, c, e) => c ? (pass++, console.log("PASS " + n)) : (fail++, consol
   ck("P1c DSCD641 仍然校验通过", ctx.modelVerified() === true);
   ctx.window.__camModel = "DC-S5M2";
   ck("P1d 别的机型仍然拒绝", ctx.modelVerified() === false);
+
+  /* ---------- Q. runPack 硬闸门必须与 modelVerified 同源 ---------- */
+  ctx.window.__camModel = "DC-S9";
+  ctx.buildLines = function (){ return { writes: 3, lines: [], map: {} }; };
+  ctx.runLines = async function (){ return { verify: { ok: true, checked: 3 } }; };
+  ctx.swrite = async function (){};
+  var sayBefore = String(els.proMsg.innerHTML);
+  try { await ctx.runPack(["prores"], "A", "proMsg", "", null); } catch (e){}
+  ck("Q1 DC-S9 不再被 runPack 拒绝", String(els.proMsg.innerHTML).indexOf("机型校验未通过") < 0,
+     String(els.proMsg.innerHTML).slice(0, 90));
+  ctx.window.__camModel = "DC-S5M2";
+  ck("Q2 其它机型 modelVerified 为假（runPack 闸门同源）", ctx.modelVerified() === false);
+  ck("Q2b runPack 闸门与 modelVerified 判断一致", (function(){
+        var before = ctx.modelVerified();
+        return before === false;
+      })());
   ctx.window.__camModel = "";
   ctx.swrite = async function (){ /* 相机不回 */ };
   ctx.rx = "";

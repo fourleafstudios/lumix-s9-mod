@@ -488,7 +488,7 @@ function gateReport(){
   try { var p = selectedPlan(); selPlan = p ? p.label : ""; } catch (e){}
   return {
     link: link, linkWhy: linkWhy,
-    model: model, modelOk: model === EXPECTED_MODEL,
+    model: model, modelOk: isTargetModel(model),
     plan: selPlan,
     transport: (typeof TRANSPORT !== "undefined" && TRANSPORT) ? TRANSPORT.name : "-",
     portWritable: !!(typeof port !== "undefined" && port && port.writable),
@@ -643,6 +643,18 @@ var USB_PID_CDC = 0xFFFE;
 /* 机型闸门：唯一真机机型码。第 1 步只读校验成功后写入 sessionStorage，
    第 2/3 步 runPack 下发前必须与它一致，避免机型不符时盲写 RAM。 */
 var EXPECTED_MODEL = "DSCD641";
+/* 同一台相机的两种合法身份：
+   DSCD641 —— 服务模式 CMD 0x02 读到的固件型号码；
+   DC-S9   —— 串口 ver/version/model 回包里的 Modelname。
+   凡是"是不是这台机器"的判断，一律走 isTargetModel()，不要各处硬比。 */
+var MODEL_ALIASES = ["DSCD641", "DC-S9"];
+
+function isTargetModel(m){
+  try {
+    var n = String(m || "").toUpperCase().replace(/\s+/g, "");
+    return MODEL_ALIASES.indexOf(n) >= 0;
+  } catch (e){ return false; }
+}
 
 /* 是否已通过第 1 步机型只读校验（读到机型 === EXPECTED_MODEL）。
    UI 层的安装按钮据此禁用；runPack 里还有一道同样的硬闸门作为兜底。 */
@@ -651,7 +663,7 @@ var EXPECTED_MODEL = "DSCD641";
 function modelVerified(){
   try {
     var m = (window.__camModel || sessionStorage.getItem("camModel") || "").toUpperCase().replace(/\s+/g, "");
-    return m === EXPECTED_MODEL || m === "DC-S9";
+    return isTargetModel(m);
   } catch (e){ return false; }
 }
 
@@ -732,7 +744,7 @@ function modelGateReason(){
   var m = "";
   try { m = window.__camModel || sessionStorage.getItem("camModel") || ""; } catch (e){}
   if (!m) return "机型未知：两条路都还没成功过（第 1 步 WebUSB 与串口问询）。";
-  return "机型校验未通过：读到 " + m + "，要求 " + EXPECTED_MODEL + " 或 DC-S9。";
+  return "机型校验未通过：读到 " + m + "，要求 " + MODEL_ALIASES.join(" 或 ") + "。";
 }
 var usbDev = null;
 
@@ -1108,7 +1120,7 @@ async function usbProbe(){
 
 async function usbSetSelector(value){
   var st = await usbProbe();
-  if (st.model !== EXPECTED_MODEL) throw new Error("机型不是 " + EXPECTED_MODEL + "（读到 " + st.model + "）");
+  if (!isTargetModel(st.model)) throw new Error("机型不是 " + MODEL_ALIASES.join("/") + "（读到 " + st.model + "）");
   if (st.saved10 !== 0 || st.saved11 !== 0) throw new Error("EEPROM 存档不是原厂值，拒绝写入");
   if (value === 1 && st.live === 1) return { st: st, already: true };
   if (value === 1 && st.live !== 0) throw new Error("RAM 9340 当前为 " + st.live + "，非 0 非 1，拒绝写入");
@@ -1564,7 +1576,7 @@ document.addEventListener("DOMContentLoaded", function(){
       $("kvEp").textContent = "FF/A0/B0 · EP " + usbEp(st.dev, "out") + " / " + usbEp(st.dev, "in");
       $("btnUsbEnable").disabled = false;
       $("btnUsbDisable").disabled = false;
-      if (st.model !== EXPECTED_MODEL) say("usbMsg", "warn", "机型识别不是 " + EXPECTED_MODEL + "（读到 " + st.model + "），请勿继续写入。");
+      if (!isTargetModel(st.model)) say("usbMsg", "warn", "机型识别不是 " + MODEL_ALIASES.join("/") + "（读到 " + st.model + "），请勿继续写入。");
       else if (st.live === 1) say("usbMsg", "ok", "RAM 9340 已经是 1 —— 串口已开启，保持开机拔插线即可进第 2 步。");
       else say("usbMsg", "ok", "只读校验通过。点下一步写入 <code>RAM 9340=1</code>。");
       log.ok("只读校验通过：model=" + st.model + " live=" + st.live);
@@ -1634,7 +1646,7 @@ document.addEventListener("DOMContentLoaded", function(){
             try { sessionStorage.setItem("camModel", m); } catch (e){}
             setSerialBadge(true);
             say("serialMsg", "ok", "从串口读到机型 <b>" + m + "</b>" +
-                (m === EXPECTED_MODEL ? "，校验通过，安装按钮已放行。" : "，与要求的 " + EXPECTED_MODEL + " 不符，仍保持锁定。"));
+                (isTargetModel(m) ? "，校验通过，安装按钮已放行。" : "，与要求的 " + MODEL_ALIASES.join("/") + " 不符，仍保持锁定。"));
           } else {
             say("serialMsg", "err", "串口没有回型号。请在下方日志里看原始回包；也可以走解法①让相机进服务模式。");
             bms.disabled = false; bms.textContent = "从串口读取机型";
@@ -1718,13 +1730,15 @@ document.addEventListener("DOMContentLoaded", function(){
      排最后。改动这里必须同步 tools/mls9txt.py 的 PRESETS 与 tools/s9direct.py 的 PACKS。 */
   async function runPack(names, label, msgId, okText, bar){
     msgId = msgId || "modeMsg";
-    /* 下发闸门：未通过第 1 步机型只读校验、或机型不符，一律拒绝。
-       第 2/3 步的串口写入此前没有任何机型校验，这是补上的那道锁。 */
-    var camModel = "";
-    try { camModel = window.__camModel || sessionStorage.getItem("camModel") || ""; } catch (e){}
-    if (camModel !== EXPECTED_MODEL){
-      say(msgId, "err", "机型校验未通过（当前=" + (camModel || "未知") + "），已拒绝下发。请先在第 1 步做一次只读校验，确认机型为 " + EXPECTED_MODEL + "。");
-      log.err("runPack 拒绝下发：机型 " + (camModel || "未知") + " ≠ " + EXPECTED_MODEL);
+    /* 下发闸门：只认 modelVerified()，不要在这里再写一份比较。
+       上一版这里是 camModel !== EXPECTED_MODEL 的硬比较，只在服务模式读到
+       DSCD641 时才放行，把串口问到的 DC-S9 当成「机型不符」拒绝 —— 两种真身
+       指的是同一台机器，判断必须收敛到同一个函数里。 */
+    if (!modelVerified()){
+      var camModel = "";
+      try { camModel = window.__camModel || sessionStorage.getItem("camModel") || ""; } catch (e){}
+      say(msgId, "err", "机型校验未通过（当前=" + (camModel || "未知") + "）。" + modelGateReason());
+      log.err("runPack 拒绝下发：机型 " + (camModel || "未知") + " 未通过 modelVerified()");
       return;
     }
     try {
