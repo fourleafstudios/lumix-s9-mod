@@ -130,7 +130,8 @@ const ck = (n, c, e) => c ? (pass++, console.log("PASS " + n)) : (fail++, consol
   ctx.window.__camModel = "";
   ctx.renderGate();
   var gb = String(els.gateBox.innerHTML || "");
-  ck("N1 未连接时自检表列出 7 行", (gb.match(/<tr>/g) || []).length === 7, "rows=" + (gb.match(/<tr>/g) || []).length);
+  ck("N1 未连接时自检表列出 8 行", (gb.match(/<tr>/g) || []).length === 8, "rows=" + (gb.match(/<tr>/g) || []).length);
+  ck("N1b 自检表含渲染后端行", gb.indexOf("渲染后端") >= 0);
   ck("N2 未连接时提示还没点连接", gb.indexOf("还没点「连接相机串口」") >= 0 || gb.indexOf("TRANSPORT 为空") >= 0,
      gb.slice(0, 100));
   ck("N3 机型列为空时标红", gb.indexOf("(空)") >= 0);

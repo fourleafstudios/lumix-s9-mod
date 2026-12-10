@@ -508,6 +508,10 @@ function renderGate(){
     ["port.writable", g.portWritable ? "有" : "无", g.portWritable ? "ok" : "dim"],
     ["机型 __camModel", g.model || "(空)", g.modelOk ? "ok" : "err"],
     ["所选方案", g.plan || "(未选)", g.plan ? "ok" : "err"],
+    ["渲染后端", (window.__rendererInfo && window.__rendererInfo.provider)
+        ? String(window.__rendererInfo.provider).split(" ")[0] : "未知",
+     (window.__rendererInfo && window.__rendererInfo.provider
+        && String(window.__rendererInfo.provider).indexOf("null") === 0) ? "err" : "ok"],
     ["navigator.usb", g.usb ? "支持" : "不支持", g.usb ? "ok" : "dim"],
     ["navigator.serial", g.serial ? "支持" : "不支持", g.serial ? "ok" : "dim"]
   ];
