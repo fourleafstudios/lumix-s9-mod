@@ -54,7 +54,7 @@ const ck = (n, c, e) => c ? (pass++, console.log("PASS " + n)) : (fail++, consol
   ck("S2 整页启动不抛异常", threw === null, threw && (threw.message + "\n" + (threw.stack || "").split("\n")[1]));
   ck("S3 第2步三张方案卡已渲染", els.planGrid && els.planGrid.children.length === 3,
      els.planGrid && ("cards=" + els.planGrid.children.length));
-  ck("S4 模式下拉已填充", els.modeSel && els.modeSel.children.length === 16,
+  ck("S4 模式下拉已填充", els.modeSel && els.modeSel.children.length === 20,
      els.modeSel && ("options=" + els.modeSel.children.length));
   ck("S7 多档列表已渲染", /multi-slot/.test(String(els.multiList.innerHTML || "")),
      "len=" + String(els.multiList.innerHTML || "").length);

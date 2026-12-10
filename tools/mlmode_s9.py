@@ -75,6 +75,7 @@ DRV_FHD_HFR_22      = 0x17  # 3052x1198 (act 3032x1176) 11-bit 2x2 Full-Width (n
 # Unused drv=0x02 slots 0x11E3F5900..930 repurposed for missing 100p pairs
 TIMING_ROW_2K100_VA  = 0x11E3F5900  # stock: drv=0x02, 5994, ptr=0x11E3EB918
 TIMING_ROW_3K100_VA  = 0x11E3F5910  # stock: drv=0x02, 5000, ptr=0x11E3EB8F0
+TIMING_ROW_3K120_VA  = 0x11E3F5B70  # stock: drv=0x09, 11988, ptr=0x11E3EC1D8 (hmax=455, vmax=1760, ws5=62; 120p 复用槽)
 TIMING_100P_3X3_VA   = 0x11E3EBBC0  # stock drv=0x11 100.00p (hmax=480, vmax=2000, +0x04=0xFFFE0000)
 # drv=0x09 (3032x2012 11b 2x2, min_hmax=350, min_vmax=2068): hmax=448 (0x1C0, stock drv=0x15), vmax=2142 (0x85E, diff=+74), ws5=60 (0x3C) -> 100.04p (HW-VERIFIED PASS!)
 TIMING_3K100_SYNTH_U32 = [0x00017700, 0x00000000, 0x01C001C0, 0x0000085E, 0x00000000, 0x0000003C, 0, 0, 0, 0]
@@ -83,6 +84,30 @@ TIMING_3K100_SYNTH_U32 = [0x00017700, 0x00000000, 0x01C001C0, 0x0000085E, 0x0000
 # fps = 96e6/(hmax*vmax); hmax=710 vmax=1352 -> 100.008 fps
 SCR_TIM_2K100_VA    = SCR_CTU_BASE + 0x340
 TIMING_2K100_SYNTH_U32 = [0x00017700, 0x00000000, 0x02C602C6, 0x00000548, 0x00000000, 0x000000E6, 0, 0, 0, 0]
+
+# ── 120p 族时序（2026-12-10 真机实测确立；传感器读出带宽上限 ≈2363 MP/s）──
+# 帧率公式 fps = 96e6/(hmax*vmax)；hmax*16-5952 = 水平消隐 px；vmax*2-crop_h = 垂直消隐行。
+# Vanilla 96MHz block keeps ws5 EVEN (Bayer RGGB parity).
+SCR_TIM_HFR120_VA   = SCR_CTU_BASE + 0x380  # 40B synthesized HFR 120p timing
+# 3K 16:9 2880x1600 @119.88p：hmax=374/vmax=2142/ws60 → 96e6/800808 = 119.88fps
+#   crop 5952x3312 (=1.7975, 16:9 需 1.7778 —— 实测出图有噪点，正式档改用 5952x3348)
+#   VERIFIED 2026-12-10：取景正常、按录正常、status PATCHED83/STOCK22/OTHER0
+TIMING_3K120_H374_U32 = [0x00017700, 0x00000000, 0x01760176, 0x0000085E, 0x00000000, 0x0000003C, 0, 0, 0, 0]
+# 3K CinemaScope 2880x1216 @119.8801p：hmax=400/vmax=2002/ws62 → 96e6/800800 = 119.8801fps EXACT
+#   水平消隐 400*16-5952 = 448px（E6 的 374 只有 32px 才冻机，这里留 14 倍）
+#   垂直消隐 2002*2-2512 = 1492 行（对 2512 crop 极其充裕；同一组用于 crop3968 时只剩 36 行）
+TIMING_3KCS120_U32 = [0x00017700, 0x00000000, 0x01900190, 0x000007D2, 0x00000000, 0x0000003E, 0, 0, 0, 0]
+# ── 240p 族（2026-12-10）───────────────────────────────────────────────
+# 时序块字段布局：w0=pxclk_kHz, w2=hmax(|hmax<<16), w3=vmax, w5=ws5(偶数)
+# fps = w0*1000 / (hmax * vmax)
+# 96 MHz 下唯一整数解：400 * 1000 = 400,000 -> 240.000 fps EXACT
+#   hblank = 400*16-5952 = 448 px（与已验证 119.88p 的 400 档一致）
+#   扫描行 = vmax*2 = 2000 行；垂直消隐 = 2000 - crop_h
+TIMING_240P_U32 = [0x00017700, 0x00000000, 0x01900190, 0x000003E8, 0x00000000, 0x0000003E, 0, 0, 0, 0]
+# 240p @115.2MHz：hmax=400 / vmax=1200 -> 480,000 -> 115.2e6/480000 = 240.0000 fps EXACT
+#   hblank = 400*16-3840 = 2560 px；扫描 2400 行；crop 3840x2176 -> vblank 224 行
+#   用于 1920x1088 输出（VCL stock 尺寸，零 VCL 写入，避开 slot<->res_id 自洽校验）
+TIMING_240P_CLK115_U32 = [0x0001C200, 0x00000000, 0x01900190, 0x000004B0, 0x00000000, 0x0000003E, 0, 0, 0, 0]
 
 # Layer 2: ISP Crop Table @ 0x11E3D78E0 (8 blocks x 7 cols x 8B)
 # col0=4:3, col1=3:2, col2=16:9, col3=1:1, col4=17:9, col5=XPan(65:24), col6=2:1
@@ -195,8 +220,10 @@ def _u16_ops(va: int, vals: List[int]) -> List[Tuple[str, int, int, Optional[int
     return [("u16", va + i * 2, v, None) for i, v in enumerate(arr)]
 
 
-def _ptr64_ops(va: int, target: int) -> List[Tuple[str, int, int, Optional[int]]]:
-    return [("u32", va, target & 0xFFFFFFFF, None), ("u32", va + 4, (target >> 32) & 0xFFFFFFFF, None)]
+def _ptr64_ops(va: int, target: int, exp: Optional[int] = None) -> List[Tuple[str, int, int, Optional[int]]]:
+    e_lo = (exp & 0xFFFFFFFF) if exp is not None else None
+    e_hi = ((exp >> 32) & 0xFFFFFFFF) if exp is not None else None
+    return [("u32", va, target & 0xFFFFFFFF, e_lo), ("u32", va + 4, (target >> 32) & 0xFFFFFFFF, e_hi)]
 
 
 def _crop_ops(vas: List[int], w: int, h: int) -> List[Tuple[str, int, int, Optional[int]]]:
@@ -490,7 +517,11 @@ def _build_cs6k(with_lv: bool):
 def _build_fhd_hfr_og(drv: int, w: int, h: int, timing_row_va: Optional[int], timing_ptr_va: Optional[int],
                       synth_timing_u32: Optional[List[int]], with_lv: bool,
                       crop_wh: Tuple[int, int] = (5952, 3968),
-                      lv_asp: Tuple[int, int] = (3, 2), route_xpan: bool = False):
+                      lv_asp: Tuple[int, int] = (3, 2), route_xpan: bool = False,
+                      timing_fps: int = 10000, timing_row_exp_drv: int = 0x02,
+                      timing_row_exp_fps: Optional[int] = None, timing_row_exp_ptr: Optional[int] = None,
+                      desc_level: Optional[int] = None, desc_bitrate: Optional[Tuple[int, int]] = None,
+                      tile_2col: Optional[Tuple[int, int]] = None):
     """Build 6-layer FHD HFR (100/120p) mode (2K OG / 3K CS / 3K UltraScope) riding FHD 100/120p HEVC 4:2:0."""
     ops = []
     # Layer 1a: Master Sensor-Mode LUT (FHD HFR slots [49,52]=0x11, [50]=0x18 (PAL FF 100p!), [53,54]=0x17 -> drv)
@@ -502,9 +533,11 @@ def _build_fhd_hfr_og(drv: int, w: int, h: int, timing_row_va: Optional[int], ti
         if synth_timing_u32 is not None:
             for i, word in enumerate(synth_timing_u32):
                 ops.append(("u32", timing_ptr_va + i * 4, word, None))
-        ops.append(("u32", timing_row_va + 0, drv, 0x02))
-        ops.append(("u32", timing_row_va + 4, 10000, None))
-        ops.extend(_ptr64_ops(timing_row_va + 8, timing_ptr_va))
+        ops.append(("u32", timing_row_va + 0, drv, timing_row_exp_drv))
+        ops.append(("u32", timing_row_va + 4, timing_fps,
+                    timing_row_exp_fps if timing_row_exp_fps is not None else None))
+        ops.extend(_ptr64_ops(timing_row_va + 8, timing_ptr_va,
+                              exp=timing_row_exp_ptr if timing_row_exp_ptr is not None else None))
     # Layer 2: ISP Crop Table -> blk1 (ALL 7 cols) + FF 16:9 + blk2/5
     # PLUS DC-S9 hardcoded FHD 6000x3368 exits in calc_crop_wh (0x11CBE9F20):
     #   - 0x11CBEA68C/694: primary FF FHD exit (b1=1 -> [sp,#0x78]=1, [sp,#0x98]!=1)
@@ -593,6 +626,29 @@ MODES = {
         "title": "3K Open Gate 2880x1920 @ 100.00p (FF 2x2 11-bit drv=0x09, 553 MP/s, hmax=448/vmax=2142/ws60 VERIFIED!)",
         "menu":  "MOV · FHD 100.00p (0x00FB) 10-bit HEVC 4:2:0 150M (PAL; 3:2 Open Gate 2x2 binning)",
         "build": lambda lv: _build_fhd_hfr_og(DRV_3K_OG_11B, 2880, 1920, TIMING_ROW_3K100_VA, SCR_TIM_3K100_VA, TIMING_3K100_SYNTH_U32, lv, crop_wh=(5952, 3968), lv_asp=(3, 2), route_xpan=False),
+    },
+    # ── HFR 120p 族（2026-12-10 真机实测）──
+    "3k169_120p": {
+        "title": "3K 16:9 2880x1600 @ 119.88p (FF 2x2 drv=0x09, hmax=374/vmax=2142/ws60) — HW VERIFIED 2026-12-10",
+        "menu":  "MOV · FHD 119.88p (0x0177) 10-bit HEVC 4:2:0 150M (NTSC; E-Stab OFF; --no-lv)",
+        "build": lambda lv: _build_fhd_hfr_og(DRV_3K_OG_11B, 2880, 1600, TIMING_ROW_3K120_VA, SCR_TIM_HFR120_VA, TIMING_3K120_H374_U32, lv, crop_wh=(5952, 3312), lv_asp=(16, 9), route_xpan=False, timing_fps=11988, timing_row_exp_drv=0x09, timing_row_exp_fps=11988, timing_row_exp_ptr=0x11E3EC1D8, desc_level=52),
+    },
+    "3kcs237_120p": {
+        "title": "3K CinemaScope 2880x1216 @ 119.880p (crop 5952x2432, vertical 2.0x exact scaling)",
+        "menu":  "MOV · FHD 119.88p (0x0177) 10-bit HEVC 4:2:0 150M (NTSC; 2.37:1 E-Stab OFF; --no-lv)",
+        "build": lambda lv: _build_fhd_hfr_og(DRV_3K_OG_11B, 2880, 1216, TIMING_ROW_3K120_VA, SCR_TIM_HFR120_VA, TIMING_3KCS120_U32, lv, crop_wh=(5952, 2432), lv_asp=(24, 10), route_xpan=False, timing_fps=11988, timing_row_exp_drv=0x09, timing_row_exp_fps=11988, timing_row_exp_ptr=0x11E3EC1D8, desc_level=52),
+    },
+    # ── 240p 路线二：VCL stock 尺寸，零 VCL 写入 ──
+    "fhd_240p": {
+        "title": "[EXP] FHD 1920x1088 @ 240.000p (crop 3840x2176 exact 2x, VCL stock, clk 115.2MHz)",
+        "menu":  "MOV · FHD 119.88p (0x0177) 10-bit HEVC 4:2:0 150M (NTSC; E-Stab OFF; --no-lv)",
+        "build": lambda lv: _build_fhd_hfr_og(DRV_3K_OG_11B, 1920, 1088, TIMING_ROW_3K120_VA, SCR_TIM_HFR120_VA, TIMING_240P_CLK115_U32, lv, crop_wh=(3840, 2176), lv_asp=(30, 17), route_xpan=False, timing_fps=24000, timing_row_exp_drv=0x09, timing_row_exp_fps=None, timing_row_exp_ptr=0x11E3EC1D8, desc_level=52),
+    },
+    # ── 240p（2026-12-10 实验）──
+    "3k240p": {
+        "title": "[EXP] 3K 3.6:1 2880x800 @ 240.000p (crop 5952x1600, drv=0x09 hmax=400/vmax=1000)",
+        "menu":  "MOV · FHD 119.88p (0x0177) 10-bit HEVC 4:2:0 150M (NTSC; E-Stab OFF; --no-lv)",
+        "build": lambda lv: _build_fhd_hfr_og(DRV_3K_OG_11B, 2880, 800, TIMING_ROW_3K120_VA, SCR_TIM_HFR120_VA, TIMING_240P_U32, lv, crop_wh=(5952, 1600), lv_asp=(18, 5), route_xpan=False, timing_fps=24000, timing_row_exp_drv=0x09, timing_row_exp_fps=None, timing_row_exp_ptr=0x11E3EC1D8, desc_level=52),
     },
     "3kog_100p_exp": {
         "title": "[ALIAS->3kog_100p] 3K Open Gate 2880x1920 @ 100.00p (FF 2x2 11-bit drv=0x09, hmax=448/vmax=2142/ws60)",
