@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>S9 menu prototype (desktop)</title>
+<style>
+  body{margin:0;background:#070a0d;color:#c9d4df;font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+  .wrap{max-width:760px;margin:0 auto;padding:24px 18px}
+  h1{font-size:18px;margin:0 0 4px}
+  p{margin:6px 0;color:#8b98ad}
+  canvas{display:block;width:100%;max-width:720px;border:1px solid #26303a;border-radius:8px;outline:none;margin:14px 0}
+  canvas:focus{border-color:#2f6fed}
+  table{border-collapse:collapse;margin-top:6px}
+  td{padding:3px 14px 3px 0}
+  kbd{background:#161b22;border:1px solid #30363d;border-radius:4px;padding:1px 6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#e6edf3}
+  #status{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#6d7b8a}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>S9 menu prototype (desktop only)</h1>
+  <p>Click the screen once so it receives key presses. Nothing here talks to a camera.</p>
+  <canvas id="screen" width="720" height="480" tabindex="0"></canvas>
+  <table>
+    <tr><td><kbd>E</kbd></td><td>stands in for the +/- (exposure compensation) button: opens the menu</td></tr>
+    <tr><td><kbd>Up</kbd> <kbd>Down</kbd></td><td>move the highlight</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>select (puts the checkmark) and close</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>close without changing the selection</td></tr>
+  </table>
+  <p id="status"></p>
+</div>
+<script src="menu_core.js"></script>
+<script src="screen.js"></script>
+<script src="input.js"></script>
+<script>
+(function () {
+  "use strict";
+  var canvas = document.getElementById("screen");
+  var ctx = canvas.getContext("2d");
+  var statusEl = document.getElementById("status");
+  var state = MenuCore.create();
+
+  function render() {
+    MenuScreen.draw(ctx, state, canvas.width, canvas.height);
+    var sel = state.selected >= 0 ? state.items[state.selected].label : "none";
+    statusEl.textContent = "menu: " + (state.open ? "open" : "closed") + " | checked: " + sel;
+  }
+
+  MenuInput.attach(canvas, function (key, ev) {
+    var action = MenuInput.actionForKey(key);
+    if (!action) return;
+    var result = MenuCore.step(state, action);
+    state = result.state;
+    if (result.consumed) ev.preventDefault();
+    render();
+  });
+
+  canvas.focus();
+  render();
+})();
+</script>
+</body>
+</html>
