@@ -1,3 +1,117 @@
+## 2026-12-10 · rec_test 全表实机遍历：25 项仅 1 项真接口（Track F 拍照路线纠偏）
+
+- **全表遍历**：USB 服务模式（`04DA:2370` → RAM 字 9340=1 → 拔插 → COM3 / HJ Shell v0.02）下逐条发送 `rec_test 1..25`，每条统一 2 次空行同步 + 8–12 s drain，排除回显延迟误判。
+- **结果**：**22 项拒绝**（`invalid sub_test_num !!` 或静默）、**1 项空壳**（`9 rom_write` 退化为 3×3000ms `udelay` + banner）、**1 项进引擎不落盘**（`2 normal_still`）、**仅 1 项完整闭环**（`1 auto_focus`，DTQ 派发 + start/end 齐全）。
+- **根因（反汇编）**：`0x11CBB7D10` 起的 23 个 qword 只是 usage 帮助文本指针数组，**不是分发表**；真正的 `vRecTest_TaskMain`（`0x11E3D3A70`）位于 P06 压缩段，运行时才解压，静态镜像里对 `0x11E3D3000` 页与 `0x11E3D30E0` 的 ADRP 扫描均 **0 命中**。分发表被裁掉，留下的是「帮助文本 + 日志桩」。
+- **`normal_still` 为何永不出片**：反汇编 `0x11CBB6B40` 显示 save 标志取自 `sp+0x1E4` / `sp+0x1D4`，**这两个字节在本函数内从未写过**——来自未初始化栈帧。`rec_test 2` 本身不解析任何 save 参数，故 `ProcCount/JpegRecProcCount/RawRecProcCount` 恒为 0 是结构性必然。
+- **推翻 docs/25 §2 的 HDR 结论**：本次无法复现「四组 HdrExpose 组合跑完」回显（`rec_test 8` 只回 `invalid sub_test_num`）。该项不能再用作后续实验前提，相关路线需重新取证。
+- **交付**：新增 `docs/30_rec_test全表遍历_失败清单_TrackF.md`（全表结果表 + 反汇编证据 + 8 条失败清单 + 方向修正）。
+- **方向修正**：停止在 `rec_test` 上投入，转 `rec_mode_ctrl` / `rec_sh_burst` / `set_capture_param` / `mov_test`；并优先用 `dq` 拉取 `0x11E3D3000–0x11E3D3B00` 的 RAM 镜像反汇编真实分发表。
+
+## 2026-12-10 · Lightbulb 进展吸收：RAW 旁路静态收敛（P2）
+
+- **P2 RAW hook 静态收敛**：新增 `tools/raw_hook_map.py`，对 `0x11C8A34B0` 的 25 个 BL 调用者按 `ret` 窗口 + 显示锚点（`0x11CC85D30` / `0x11CB97C44` / `0x11CC5FA70` + aspect movz literal）+ cluster/BL 密度评分。结果 10 个 `sensor_candidate`（`0x11C8B2620/2650/2DA8/2EC4/3C04`、`0x11C924160`、`0x11C95F548`、`0x11C9AD3E8`、`0x11C9CA208/2C4`）、15 个 unknown，供 docs/17 §3 P3 哨兵帧验证排序。
+- **回归**：`raw_hook_map.py --selftest` = 25 callers / 10 candidates；`mlmood.py PREFLIGHT_CMDS` 扩到 7 项；README 新增 1d 离线工具说明、操作纪律第 8 条、目录树条目；`docs/17` 待办 P2 标记完成。
+- **边界**：这是纯静态候选，未连相机；P1 DMA 基址与 P3 哨兵帧仍未做。
+
+
+## 2026-12-10 · 整体复核：取景比例硬校验 + 4:2:2 取景几何修复
+
+复核 36 档（18 主档 + 14 个 4:2:2 + 4 个实验档）时发现一个系统性缺陷：**取景比例与记录
+尺寸可以悄悄脱节而不报错**。`_lv_aspect_ops` 原来只校验「所有比例表写同一个值」，
+不校验「这个值等于记录帧」。两者不一致时 build 照常通过，实拍才发现取景压扁或裁边。
+
+**修复**：`_lv_aspect_ops(..., frame_wh=(w, h))` 现在在 build 阶段硬校验，取景比例与记录
+帧比例偏差 > 2% 直接 `AssertionError` 并打印两边数值。四个构建函数全部接入：
+`_build_3kog` 传 `(w,h)`、`_build_cs4k` 传 `(round(asp_w*h_uhd/asp_h), h_uhd)`、
+`_build_cs6k` 传 `(5952,2512)`、`_build_fhd_hfr_og` 传 `(w,h)`。
+
+**4:2:2 四档的取景几何修正**：`x422_4k_25p / x422_4k_2997p / x422_4k_5994p / x422_4k_og_50p`
+编码器输出 3840×2160（16:9）但传感器仍读 3:2 全幅。原实现让 base 按 16:9 推导取景，
+取景框只显示 16:9 裁切而非整幅传感器。改为 `base._build_3kog(..., False)` 跳过 base 的
+LV 层，再显式 `base._lv_aspect_ops(3, 2, route_3_2=True)` 写传感器比例。
+
+**容差为什么是 2%**：`3k169_120p`（2880×1600 = 1.800 vs 16:9 = 1.778，差 1.2%）与
+`3kcs237_120p`（2880×1216 = 2.368 vs 24:10 = 2.400，差 1.4%）是可接受的非标几何；
+超过 2% 才是真框错。
+
+**验证**：36/36 档几何一致；反例 `(16,9)` 配 `2880x1920`、`(3,2)` 配 `3840x1600` 均被拦截。
+全套回归：`mlmode_s9 selftest` 18/18、`mls9txt verify` 5652 commands 0 BAD、`audit_422` PASS、
+`hfr120_exp_suite verify` 10/10 BLUEPRINTS 14 INVARIANTS、`lowfps selftest` 3/3、
+`cardwriter selftest` 13/13、`rate_budget` 23 通/35 阻断。
+
+配套文档：[docs/39_真机实测计划_2026-12-10.md](39_真机实测计划_2026-12-10.md)（分四组上机顺序 + 已关闭方向 + 每档标准动作 + 串口踩坑）、
+[docs/40_DESC帧率复用_2026-12-10.md](40_DESC帧率复用_2026-12-10.md)、
+`docs/19` 追加几何校验章节。
+
+## 2026-12-10 · DESC 帧率复用：一份已验证骨架派生 24/25/30p
+
+实拍确认 cs4k_25p 的骨架在 6K 24/25/30p 通用后，把「已验证档位 → 同族其它帧率」做成引擎能力。
+
+**机制**：DESC 记录 0x60 字节约 24 个 u32 字段，只有 3 个与帧率绑定 —— `+0x40` fps_a、`+0x48` fps_b、
+`+0x4C` timebase（= fps × 倍数）；其余 21 个是几何/编码器骨架。cs4k_25p 的 180 条 DESC 改动里
+只有 32 条（约 18%）是帧率字段，这就是复用成立的原因。
+
+**倍率表**（逐族实测）：UHD 3840 宽 240、C4K 4096 宽 256、HFR 2K/3K 120p 族 120、6K CinemaScope 372。
+原厂样本 67→16080、45→10800、50→12000、33→7920、54→13824、36→9216、135→0、124→46128。
+cs4k 是混合族，同一次 build 里 240 与 256 并存，所以每条记录按自己的倍率算。
+
+**新增接口**（`tools/mlmode_s9.py`）：
+`desc_fps_slots` 识别三元组、`desc_fps_ops` 按目标帧率重标、`desc_fps_variant` 从已有 MODES 派生变体、
+`desc_fps_table` 批量列出，命令行入口 `python tools/mlmode_s9.py desc <mode> [--rates ...]`。
+
+**识别判据**：三个 u32 地址相邻（≤8）、前两值在 1..400 帧率域、原厂时基整除原厂 fps_a 得 `DESC_MULS`
+之一（或原厂时基为 0）。第三条是去伪关键。原厂值必须从镜像读（`_desc_stock`），op 元组第 4 字段实测全为 `None`。
+
+**覆盖 18/18 档**：3kog_2976/3kog_2880/2kog_60p 各 10 组（240）；cs4k_240/cs4k_83 各 18 组、cs4k_25p 16 组（240+256）；
+cs6k_25p 4 组（372）；11 个 HFR 档各 5 组（120）。
+
+**验证**：24/25/30p 重标后重跑识别 0 处不一致；24p 与 25p 变体的差异地址全部落在 DESC 段 0x11D550000–0x11D640000（0 档越界）；
+18 档 × 2 帧率全部通过 `_compile_qwords` 与原值 preflight。
+
+**两处正常现象**：已经在该帧率的记录不写（3k_us_120p 派生 30p 只改 5 条，原厂 fps_a 就是 30）；时基为 0 的 NTSC
+单 operating point 记录保持写 0。
+
+**一处必要修复**：某些档位只补 fps_b/timebase 不补 fps_a，只改时基会得到自相矛盾的记录 —— `desc_fps_ops`
+改为主动追加缺失锚点，并带原厂期望值供 preflight。
+
+全套回归：`mlmode_s9 selftest` 18/18 PASS、`mls9txt verify` 5652 commands 0 BAD、`audit_422` PASS (18 档 1 警告)、
+`hfr120_exp_suite verify` 10/10 BLUEPRINTS ALL 14 INVARIANTS。文档 `docs/40_DESC帧率复用_2026-12-10.md`。
+## 2026-12-10 · RAW 旁路预研推进：P3 哨兵帧 + P2b 深挖 + P1 候选池 + 机上模式 SOP
+
+- **P3 哨兵帧规划器**：新增 `tools/raw_sentinel.py`。从 10 个 `sensor_candidate` 生成 observer cave（88 B / 22 insn / 11 qword，调 `0x11C8A34B0` 后写哨兵 `0x11E5AB1F0=0x53394356`），产出 install 13 eq + rollback 2 eq；`candidates` / `plan` / `apply`（默认干跑，`--confirm` 才写）/ `read`（真机回读）/ `selftest` 五个子命令。默认 cave `0x11F4D6000` 明确标注 HYPOTHESIS，必须先 probe。
+- **P2b 深层收敛**：`tools/raw_hook_map.py` 增加 `--deep`，沿 BL 调用图 3 层 / 每根最多 120 节点。25 callers → 10 sensor_candidate / 3 display_path_deep / 12 unknown；10 个候选与浅层一致，排除 3 个间接显示路径。
+- **P1 候选池探针**：新增 `tools/raw_pool_probe.py`，登记 7 个 4K–32K 窗口，真机每窗只读 16 qword（128 B），双读比对稳定性，EEPROM 禁区硬护栏。明确结论：已登记 scratch 全 <40 KiB，**没有 ≥12 MiB 连续 RAM 池**，当前只能做单帧 sentinel 通路验证，不能连续 RAW 落地。
+- **新文档**：`docs/37_RAW格式与内存池预研_2026-12-10.md`（raw16 64 B 头 / 12-bit packed + DFS sidecar / 带宽表 / 大帧池缺口）；`docs/38_机上模式选择与P3真机验证SOP_2026-12-10.md`（S7_3kog_2976 + MOV 4K 50p 10-bit HEVC 4:2:0、强制 `--no-lv`、一次一个 hook、回滚与记录格式）。
+- **回归修复**：全量回归暴露 `3k169_120p` / `3kcs237_120p` 的 `lv_asp` 与实际帧比例偏差 >1%（2880x1600=9:5、2880x1216=45:19），修正为精确比例后 HFR 蓝图 10/10 PASS；`mlmood.py preflight` 10/10 PASS。
+- **集成**：`mlmood.py PREFLIGHT_CMDS` 从 7 项扩到 10 项；README 新增 1e 节、操作纪律第 8 条、目录树三条工具 + 三条文档；`docs/17` 待办 P2 标记完成。
+
+## 2026-12-10 · Lightbulb 进展吸收：冲突矩阵 + 码率预算审计（P0/P1）
+
+- **P0 冲突矩阵/恢复回执**：新增 `tools/s9profile.py`，从 `mlmood.VERIFIED_STAGES` 编译真实 qword / scratch / 菜单槽，生成 120 对两两冲突（68 hard / 15 warn），提供 `matrix` / `plan` / `receipt`。`plan S0b_native_menu S1_nr0_full S7_3kog_2976 --port COM3 --dry-run` = COMPATIBLE，merged_qwords=146 / SCR=8，恢复顺序逆序。`S11_24k_og_100p` 标记为 stale。
+- **P1 码率预算审计**：新增 `tools/bitrate_audit.py`，按 Lightbulb 新结论复核「HFR 低码率 = 菜单 picture-size 口径问题」。14 档 manifest 实测对回菜单目标：硬欠填 S12 3K OG 100p = 29.9%、S8 2K OG 100p = 47.4%；软欠填 S10 75.0% / S11 76.8% / S9 80.7%。S12 PIXELRATE 553 MP/s = 1.11x S5II 推导包络，作为已知风险标注但不推翻真机 PASS。
+- **回归**：`mlmood.py preflight` 6/6 PASS；`s9profile.py selftest` 15/16 编译 / 1417 qwords；`audit_422.py` 18 档 1 警告；`hfr120_exp_suite.py verify` 10/10 蓝图 / 14 不变量全过；`bitrate_audit.py --selftest` 14 档 / 5 预算候选。
+- **文档**：README 新增 1b/1c 离线工具说明、操作纪律第 7 条、目录树条目；`mlmood.py PREFLIGHT_CMDS` 扩到 6 项。
+
+## 2026-12-10 · 实时取景 3:2 真机落地（S6 3kog_2880 LV PASS）
+
+- **成果**：`mlmode_s9.py install 3kog_2880 --port COM3`（默认带 LV）在真机上把取景窗从「压扁的 16:9」变成 **3:2**，录制回放正常，机内回放显示 3:2（证明输出帧本身是 2880x1920）。38 条 LV 补丁实读核验 **38/38 OK**。
+- **机制**：`_lv_aspect_ops(3,2,route_3_2=True)` 的 38 条补丁分三层 —— 10 组比例常量表（`宽=16,高=9` → `3,2`；`256,135` → `3,2`；`0x11E3D7818` 768→512）、4 条 aspect 枚举分支 movz（`0x11CC85D6C/D74` @0x600、`0x11CC85DC4/DCC` @0x700）、以及 `0x11CC5FA74..0x11CC5FAA4` 20 条指令**整段重写** `disp_letterbox_wrapper`（`mov w1,#3 / mov w2,#0x62 / movk x2,#0xC000,lsl#32 / mov w4,#0x100 / movk x4,#0xC010,lsl#32 / cmp x0,x0 / b.eq`，恒等判定直跳 3:2 分支）。
+- **负结果（勿重复尝试）**：单点改动全部无效 —— `0x11CC85D6C/D74`（enum 0x600）、`0x11CC85DCC`（enum 0x700）、`0x11CC5F9D0`（`mul w2,w7,w2`→`mov w2,w7`）、`0x11CC4E7D0`（面板高→1408）、`*(u16*)[0x116AEcc40+0x1FA]` 0x0300→0x0200（且该字段会自行恢复 0x0300）。**教训：wrapper 必须整段重写，比例常量表必须一起改。**
+- **当前枚举实值**：`*(u16*)[0x116AEcc40+0x1FA] = 0x0300`（不在 0x11CC85D30 的 switch 分支内，落 default）；`*(u8*)[0x116AEcc40+0x25A] = 0x00`。
+- **新增**：`docs/19_实时取景3to2落地_2026-12-10.md`（机制全表 / 失败路径 / 覆盖范围 / 回滚）；`data/verified_modes_manifest.json` 的 `S6_3kog_2880` 增加 `live_view_3to2` 字段（status PASS、patch_count 38、patch_readback 38/38 OK、negative_findings）。
+- **覆盖范围**：`_lv_aspect_ops` 被全部 18 个模式的 `build()` 调用，故 3kog_2976 / 2kog_120p / 3k_cs_120p / 3k_us_120p / 2kog_60p / 2kog_120p_1352 / 2kog_120p_2x2 / 3kog_100p / 3k169_120p / 3kcs237_120p / fhd_240p / 3k240p / 3kog_100p_exp / cs4k_240 / cs4k_83 / cs4k_25p / cs6k_25p 均带此补丁，但**只有 3kog_2880 已真机验证**。
+- **回滚**：`mlmode_s9.py restore --port COM3`，或扣电池 5 秒（全部 RAM-only）。
+
+## 2026-12-10 · tail 解析器定案：R-C24–R-C39（16 个真缺陷）+ e2e 双轨判据
+
+- **背景**：docs/35 给出 cave 路线的条件裁决后，`build_tail()`（双程证明法 tail，805 B @ `0x11E5B3B00`）在仿真里始终 FAIL。逐条追下去发现 16 个真缺陷，并确立了一条判据纪律：**unicorn 2.1.4 的条件分支在跨 `bl` / 长 trace 场景不可信，不能当判据**。
+- **判据分层（写进 docs/36）**：capstone 反汇编 + Python 语义模型 + 逐指令单步为可信三级；`emu_start(count=N)` 整体跑只作粗筛。反向验证：本轮 16 个缺陷全部是先在反汇编/语义层看出不一致再修代码，没有一个是「为迎合 unicorn 而改」。
+- **修掉的缺陷**：R-C24 非 hex 字节被当 nibble 0（`junk line` 解析成 `va=0x13`）；R-C25 分隔符分支两目标同址导致 `x12` 永不前进（死循环）；R-C26 `x12` 高半泄漏进累加器；R-C27 field2 取值顺序脆弱；R-C28/C30 hex 分类链缺上下界（`'G'..'`'` 落进小写、`'A'..'F'` 吞掉）；R-C29 `Lhex16_upper` label 本体被切片改写吃掉；R-C31 满 16 位出口复用 bad 出口，合法字段判无效；R-C32/C38 终止符（NUL/LF/CR/空格）被判非法、整行丢弃；R-C33 返回路径漏 `mov x0,x10`；R-C34 **field1 存 `x10` 而 `x10` 是 `Lhex16` 自己的累加器 —— va 变成 value**；R-C36–C39 出口重排时留下重复指令与悬空 label。
+- **新增**：`mlcave` 顶部寄存器别名补 `x17, x18 = 17, 18`；`build_tail()` 上方加 5 条「改之前先读」的坑位注释；`docs/36_tail解析器e2e定案.md`（6980 B，7 节：判据分层 / unicorn 环境坑 / R-C24–C39 全表 / 关键教训 / 当前定案 / 仍未验证 / 一句话给决策）。
+- **验证**：`python -m tools.mlcave selftest` 两段 PASS；`build_tail()` 805 B / cap 1024；`plan(hook=0x11C774A24, cave=0x11E5B3700, tail='auto')` 产出 92 B cave + 805 B tail + 114 条 eq 行 + 回滚行 `eq 11c774a24 b900026097ffe7bb`；仿真与 Python 模型 11/11 对照通过（含 6 例随机混合大小写输入；`0 0` 因记录格式层「(0,0) 与空槽不可区分」排除，见 R-C35）。
+- **仍未验证（docs/36 §5）**：`0x11C774A24` 是否真被走到（H1，不成立则整案终止）、`0x11E5B3700..0x11E5B3BFF` 是否真空闲（G-C4 门）、`RESTART_FN` 已证伪并置 None（kind 2/5 返回 `ERR_NEED_FIX`）。
+
 ## 2026-12-10 · 双程证明法（B 路线）：可逆性从「先装后验」变成「验的同时清风险」
 
 - **背景**：docs/33 证伪了 cave 落点（`0x11E5B3C00` 有 13 个原厂置零字节，软复位后不变），也证伪了死指令尾巴作为钩子（`0x11C4670E0` 装上了但 44 s 不触发）。A（找真空闲窗口）+ B（找会被触发的钩子）合并成一条工程路线：**双程证明法**。
