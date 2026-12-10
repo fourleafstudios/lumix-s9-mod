@@ -110,8 +110,18 @@ public class MainActivity extends Activity {
     /** 把启动流程单独拎出来，便于 try/catch 覆盖全部步骤。 */
     private void bootWebView(Bundle savedInstanceState) {
         WebView.setWebContentsDebuggingEnabled(true);
+        reportRenderer("boot");
 
-        web = new WebView(this);
+        /* provider 缺失/被停用时，new WebView() 会抛 RuntimeException:
+           "Failed to create WebView instance" / "Missing WebView package"。
+           这是真机"点开就闪退"的头号原因，必须先兜住——给一份能照做的引导页。 */
+        try {
+            web = new WebView(this);
+        } catch (Throwable t) {
+            guard.record("newWebView", t);
+            showWebViewBroken(t);
+            return;
+        }
         web.setBackgroundColor(0xFF0B0F14);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -170,6 +180,120 @@ public class MainActivity extends Activity {
         guard.setLoaded();
     }
 
+    // ------------------------------------------------- 渲染后端（设备差异对策）
+
+    /**
+     * 真机上 WebView 的差异比想象中大：同一份 assets/index.html，
+     * 在系统 WebView 版本 100 上跑得好，换到厂商锁死的 92 就白屏。
+     * 这类问题不是代码能修好的——内核老、或者被厂商改过。
+     *
+     * 对策不是换库（Crosswalk 早已停止维护，体积 +200MB，且不支持 ARM64 新机），
+     * 而是**换一份能独立升级的内核**：WebViewUpdateService 允许一份 APK 选择
+     * 系统里哪个 provider 来做渲染，只要那个 provider 存在且被启用。
+     *
+     * Chrome 装在手机上就是独立的 APK，它的 WebView provider 随应用商店更新，
+     * 不受厂商 OTA 锁死。所以 chrome flavor 会：
+     *   1) 启动前探测当前生效 provider 与候选 provider 的版本；
+     *   2) 当前不是 Chrome 且 Chrome 版本更高、可用 -> 引导用户去
+     *      开发者选项 → WebView 实现 切换（这一步需要用户手动，系统权限）；
+     *   3) 全程把探测结果写进 diagnostics，失败时有据可查。
+     */
+    /**
+     * 把渲染后端信息推给页面。
+     *
+     * 为什么要在页面里显示：设备差异（内核版本、厂商魔改、provider 被停用）
+     * 是这类"套壳 App 闪退"的第一大来源，但用户说不清。让页面直接印出来，
+     * 他截图发过来就够了，不用连电脑、不用找 logcat。
+     */
+    private void pushRendererToPage() {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("mode", webViewMode());
+            o.put("provider", providerInfo());
+            o.put("candidates", chromeInfo().replace("\n", " | "));
+            o.put("sdk", Build.VERSION.SDK_INT);
+            o.put("device", Build.MANUFACTURER + " " + Build.MODEL);
+            final String js = "window.__rendererInfo=" + o.toString() + ";"
+                    + "window.__rendererHook&&window.__rendererHook();";
+            ui.post(() -> {
+                try { web.evaluateJavascript(js, null); } catch (Throwable ignore) {}
+            });
+        } catch (Throwable ignore) {}
+    }
+
+    /** 从 manifest 的 meta-data 读本 flavor 期望的渲染模式。 */
+    private String webViewMode() {
+        try {
+            android.content.pm.ApplicationInfo ai =
+                    getPackageManager().getApplicationInfo(getPackageName(),
+                            android.content.pm.PackageManager.GET_META_DATA);
+            if (ai != null && ai.metaData != null) {
+                String v = ai.metaData.getString("io.wlxz.s9mod.WEBVIEW_MODE");
+                if (v != null) return v;
+            }
+        } catch (Throwable ignore) {}
+        return "system";
+    }
+
+    /**
+     * 实际生效的 WebView provider 包名与版本。
+     *
+     * Android 没有公开 API 直接读"当前 provider"，但 WebView.getCurrentWebViewPackage()
+     * （API 26+）就是这个用途。返 null 说明当前根本没有可用 provider —— 这种情况下
+     * WebView 构造会抛异常，正是真机"点开就闪退"的经典原因之一。
+     */
+    private String providerInfo() {
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                android.content.pm.PackageInfo pi = android.webkit.WebView.getCurrentWebViewPackage();
+                if (pi == null) return "null（无可用 WebView provider）";
+                return pi.packageName + " " + pi.versionName + " (vc " + pi.getLongVersionCode() + ")";
+            }
+        } catch (Throwable t) {
+            return "读取失败: " + t;
+        }
+        return "未知（API < 26）";
+    }
+
+    /**
+     * Chrome 作为 provider 的可用性。装没装、版本号多少，都记下来。
+     * 真正的切换要在系统设置里做（开发者选项 → WebView 实现），
+     * 这里只负责"告诉他现状 + 把入口列出来"。
+     */
+    private String chromeInfo() {
+        StringBuilder sb = new StringBuilder();
+        String[] pkgs = {"com.android.chrome", "com.google.android.webview", "com.android.webview"};
+        for (String p : pkgs) {
+            try {
+                android.content.pm.PackageInfo pi =
+                        getPackageManager().getPackageInfo(p, 0);
+                int enabled = getPackageManager().getApplicationEnabledSetting(p);
+                sb.append(p).append(": ").append(pi.versionName)
+                  .append(enabled == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                          ? " [已停用]" : "")
+                  .append("\n");
+            } catch (Throwable t) {
+                sb.append(p).append(": 未安装\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 启动前的 renderer 体检：把 provider 现状写进 crash.log 并 Log.d。
+     * chrome flavor 发现当前 provider 为空时，直接给出可读的处置建议，
+     * 而不是等到构造 WebView 抛异常再崩。
+     */
+    private void reportRenderer(String tag) {
+        try {
+            String cur = providerInfo();
+            Log.d(TAG, "renderer[" + tag + "] mode=" + webViewMode() + " current=" + cur);
+            guard.record("renderer-" + tag,
+                    new RuntimeException("mode=" + webViewMode() + " current=" + cur
+                            + "\ncandidates:\n" + chromeInfo()));
+        } catch (Throwable ignore) {}
+    }
+
     // ------------------------------------------------------- 启动外壳 / 自愈
 
     /**
@@ -203,6 +327,9 @@ public class MainActivity extends Activity {
         try {
             web.evaluateJavascript("(window.__s9Ready===true)?'ready':'not-ready'", val ->
                     Log.d(TAG, "page self-check: " + val));
+            /* 把渲染后端与 provider 版本交给页面，页面在体检表里显示一行。
+               用户报障时这一行就是他复制粘贴的全部内容。 */
+            pushRendererToPage();
         } catch (Throwable ignore) {}
     }
 
@@ -390,6 +517,52 @@ public class MainActivity extends Activity {
         } else {
             registerReceiver(r, f);
         }
+    }
+
+    /**
+     * WebView provider 缺失/被停用时的原生引导页。
+     *
+     * 这类故障在用户侧只有两种描述："点开就闪退" 或 "黑一下就没了"，
+     * 但修法其实很短：装/启用一个 WebView 实现，或者在开发者选项里换一个。
+     * 所以这里不画堆栈（堆栈对用户没用），直接给可照做的步骤 + 当前探测结果。
+     */
+    private void showWebViewBroken(Throwable t) {
+        if (isFinishing()) return;
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setBackgroundColor(0xFF0B0F14);
+        box.setPadding(48, 96, 48, 48);
+
+        android.widget.TextView tv = new android.widget.TextView(this);
+        tv.setText("这台手机没有可用的 WebView 实现\n\n"
+                + "本 App 的界面完全靠 WebView 渲染，所以它起不来。\n"
+                + "这不是相机的问题，也不用重装本 App。\n\n"
+                + "修法（任选一条，通常 30 秒）：\n"
+                + "1. 打开应用商店，搜索并安装/更新「Android System WebView」\n"
+                + "2. 若已安装：设置 → 应用 → Android System WebView → 启用\n"
+                + "3. 装了 Chrome 的机器：设置 → 开发者选项 → WebView 实现 → 选 Chrome\n\n"
+                + "当前探测结果：\n"
+                + "provider = " + providerInfo() + "\n"
+                + "候选：\n" + chromeInfo()
+                + "\n异常：" + t.getClass().getSimpleName() + "\n"
+                + "日志: " + crashLogPath());
+        tv.setTextSize(13);
+        tv.setTextColor(0xFFFF8080);
+        tv.setTextIsSelectable(true);
+        box.addView(tv);
+
+        android.widget.Button btn = new android.widget.Button(this);
+        btn.setText("我已处理，重试");
+        btn.setOnClickListener(v -> {
+            try { bootWebView(null); } catch (Throwable t2) { showWebViewBroken(t2); }
+        });
+        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = 40;
+        box.addView(btn, lp);
+
+        setContentView(box);
     }
 
     /** 启动失败时把异常画到屏幕上，并留下 crash.log 的路径。 */

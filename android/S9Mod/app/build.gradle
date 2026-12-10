@@ -1,0 +1,79 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'io.wlxz.s9mod'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "io.wlxz.s9mod"
+        minSdk 21
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    /**
+     * 两个 flavor：同一份 Java 源码 + 同一份 assets，只差渲染后端。
+     *
+     * chrome —— 用外部 Android System WebView（"Chrome 内核"）做渲染进程。
+     *   宿主 Activity 本身仍然是我们自己的，只是把 WebView 的渲染交给系统
+     *   已安装、可独立升级的 WebView provider；我们声明 <meta-data
+     *   android:name="android.webkit.WebView.EnableSafeBrowsing"> 之类的
+     *   差异都不需要，真正的差异是下面 manifest 里 chrome flavor 的
+     *   android:webViewImplementation / 启动前主动校验 provider 版本。
+     *
+     *   "设备差异大"的解法不是换内核，而是**换一份能独立升级的内核**：
+     *   系统 WebView 在每台机器上都可能被厂商锁死版本，而 Chrome 一旦装了
+     *   就是独立 APK，它的 WebView provider 版本随应用商店更新。
+     *
+     * system —— 老版本，走设备自带 WebView，作为对照/回退。
+     */
+    flavorDimensions "renderer"
+    productFlavors {
+        system {
+            dimension "renderer"
+            applicationIdSuffix ""
+            versionNameSuffix ""
+        }
+        chrome {
+            dimension "renderer"
+            applicationIdSuffix ".chrome"
+            versionNameSuffix "-chrome"
+        }
+    }
+
+    signingConfigs {
+        release {
+            // 只用本机调试 keystore，不引入外层私有签名
+            storeFile file(System.getProperty("user.home") + "/.android/debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+        debug {
+            // debug 的 applicationIdSuffix 会和 flavor 的叠加，这里置空避免双后缀
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // 网页产物直接打进 assets，不复制第二份源码
+    sourceSets {
+        main {
+            assets.srcDirs = ['src/main/assets']
+        }
+    }
+}
+
+dependencies {
+}

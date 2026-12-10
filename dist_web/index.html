@@ -2204,6 +2204,43 @@ document.addEventListener("DOMContentLoaded", function(){
   setTimeout(runDiag, 1200); // 兜底：某些 WebView 不派发 load
 })();
 
+/* ---------------------------------------------------------------------------
+ * 渲染后端状态行（安卓套壳专用）
+ *
+ * 真机"闪退"的大头是 WebView 内核差异：厂商锁死的旧内核、provider 被停用、
+ * 或者 Chrome 装了两份互相打架。这些宿主能探测到，但用户在页面上看不到。
+ * 这里把宿主推过来的 window.__rendererInfo 画成一行灰字，附在体检表下面：
+ * 报障时截图这一行就够了，不必连电脑看 logcat。
+ * ------------------------------------------------------------------------- */
+(function () {
+  if (typeof window === "undefined") return;
+
+  function render() {
+    var info = window.__rendererInfo;
+    if (!info) return;
+    var host = document.getElementById("rendererLine");
+    if (!host) {
+      var bar = document.getElementById("gateBox") || document.getElementById("serialMsg");
+      if (!bar || !bar.parentNode) return;
+      host = document.createElement("div");
+      host.id = "rendererLine";
+      host.style.cssText = "font:11px/1.5 ui-monospace,Menlo,Consolas,monospace;"
+        + "color:#6b7a8f;background:#0f151d;border:1px solid #1c2733;"
+        + "border-radius:6px;padding:6px 8px;margin:8px 0;white-space:pre-wrap;word-break:break-all;";
+      bar.parentNode.insertBefore(host, bar.nextSibling);
+    }
+    host.textContent = "渲染后端: " + (info.mode || "?")
+      + " · " + (info.provider || "?")
+      + " · Android " + (info.sdk || "?")
+      + "\n机型: " + (info.device || "?");
+  }
+
+  window.__rendererHook = render;
+  if (window.__rendererInfo) render();
+  setTimeout(render, 500);
+  setTimeout(render, 1500);
+})();
+
 </script>
   <script src="native_serial.js"></script>
 </body>

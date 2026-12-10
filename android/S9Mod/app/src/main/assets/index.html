@@ -1644,6 +1644,7 @@ var MODE_SPEC = {
   "cs4k_25p":       { n:"4K CS 2.4:1 24–30p 150m",        out:"3840×1600 / 4096×1728 @24/25/30p", menu:"MOV / C4K · 4K 25 / 24 / 29.97p",   note:"" },
   "cs4k_83":        { n:"4K XP 8:3 48–60p 200m",          out:"3840×1440 / 4096×1536 @48/50/60p", menu:"MOV / C4K · 4K 50 / 59.94 / 48p",   note:"关 E-防抖" },
   "cs6k_25p":       { n:"6K CS 2.37:1 24–30p 200m",       out:"5952×2512 @24 / 25 / 30p",         menu:"MOV · 6K 25 / 24 / 29.97p",         note:"25p 需 PAL（NTSC 为 29.97/23.98）" },
+  "3k169_120p":     { n:"3K 16:9 120p 150m（实测 PASS）", out:"2880×1600 @119.88p",              menu:"MOV · FHD 119.88p（需 NTSC）",      note:"HEVC 10-bit 4:2:0；裁切 5952×3312；读出 2362 MP/s = 传感器上限 1.00x；2026-12-10 真机能录能回放" },
   "x422_4k_og_50p": { n:"4K OG 3:2 变形 4:2:2 50p 200m",  out:"3840×2160 @50p（DAR 3:2 需 remux）", menu:"MOV · 4K 50p（H.264 10-bit 4:2:2）", note:"H.264 10-bit 4:2:2 / yuv422p10le；3:2 取景压扁属预期" },
   "x422_4k_5994p":  { n:"4K OG 3:2 变形 4:2:2 60p 200m（实测 PASS）",  out:"3840×2160 @59.94p（DAR 3:2 需 remux）", menu:"MOV · 4K 59.94p（H.264 10-bit 4:2:2 · 200M · NTSC）", note:"H.264 High 4:2:2 / yuv422p10le / 190.5 Mbps；3:2 全幅压入 16:9，取景边界与 6K OG 一致；像素率 497.2 MP/s = 原厂编码器上限 1.00x" }
 };
@@ -2201,6 +2202,43 @@ document.addEventListener("DOMContentLoaded", function(){
   if (document.readyState === "complete") setTimeout(runDiag, 0);
   else window.addEventListener("load", function () { setTimeout(runDiag, 0); });
   setTimeout(runDiag, 1200); // 兜底：某些 WebView 不派发 load
+})();
+
+/* ---------------------------------------------------------------------------
+ * 渲染后端状态行（安卓套壳专用）
+ *
+ * 真机"闪退"的大头是 WebView 内核差异：厂商锁死的旧内核、provider 被停用、
+ * 或者 Chrome 装了两份互相打架。这些宿主能探测到，但用户在页面上看不到。
+ * 这里把宿主推过来的 window.__rendererInfo 画成一行灰字，附在体检表下面：
+ * 报障时截图这一行就够了，不必连电脑看 logcat。
+ * ------------------------------------------------------------------------- */
+(function () {
+  if (typeof window === "undefined") return;
+
+  function render() {
+    var info = window.__rendererInfo;
+    if (!info) return;
+    var host = document.getElementById("rendererLine");
+    if (!host) {
+      var bar = document.getElementById("gateBox") || document.getElementById("serialMsg");
+      if (!bar || !bar.parentNode) return;
+      host = document.createElement("div");
+      host.id = "rendererLine";
+      host.style.cssText = "font:11px/1.5 ui-monospace,Menlo,Consolas,monospace;"
+        + "color:#6b7a8f;background:#0f151d;border:1px solid #1c2733;"
+        + "border-radius:6px;padding:6px 8px;margin:8px 0;white-space:pre-wrap;word-break:break-all;";
+      bar.parentNode.insertBefore(host, bar.nextSibling);
+    }
+    host.textContent = "渲染后端: " + (info.mode || "?")
+      + " · " + (info.provider || "?")
+      + " · Android " + (info.sdk || "?")
+      + "\n机型: " + (info.device || "?");
+  }
+
+  window.__rendererHook = render;
+  if (window.__rendererInfo) render();
+  setTimeout(render, 500);
+  setTimeout(render, 1500);
 })();
 
 </script>

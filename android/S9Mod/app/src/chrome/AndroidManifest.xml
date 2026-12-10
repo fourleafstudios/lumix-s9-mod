@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 让本 flavor 能看到 Chrome 与系统 WebView，运行时判断装没装、版本够不够新 -->
+    <queries>
+        <package android:name="com.android.chrome" />
+        <package android:name="com.google.android.webview" />
+        <package android:name="com.android.webview" />
+    </queries>
+
+    <application>
+        <!-- 标记本 flavor 期望用"可独立升级的 provider"，运行时据此做校验 -->
+        <meta-data
+            android:name="io.wlxz.s9mod.WEBVIEW_MODE"
+            android:value="external" />
+    </application>
+</manifest>
