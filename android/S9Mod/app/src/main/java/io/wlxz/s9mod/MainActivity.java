@@ -723,7 +723,11 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void _list(final String cbId) {
-            io.execute(() -> reply(cbId, true, deviceListJson()));
+            io.execute(() -> {
+                String json = deviceListJson();
+                Log.d(TAG, "deviceList: " + json);
+                reply(cbId, true, json);
+            });
         }
 
         /** 页面侧写/读/关：arg 形如 "write:<文本>" / "readText:<ms>" / "close:" */
@@ -957,8 +961,23 @@ public class MainActivity extends Activity {
             }
         }
         if (in == null || out == null) {
+            /* 到这一步说明设备在，但拿不到 CDC 端点。三种常见情形要分开报，
+               否则用户只看到 "no session" 无从下手：
+               a) 相机还在 UMS/服务模式（04DA:2370）——接口是 Mass Storage，没串口
+               b) 相机已切串口（04DA:FFFE）但厂商接口 class 255，不是标准 10/2
+               c) 接口被别的进程持有，claimInterface 空手 */
+            StringBuilder shape = new StringBuilder();
+            for (int q = 0; q < d.getInterfaceCount(); q++) {
+                android.hardware.usb.UsbInterface it = d.getInterface(q);
+                shape.append("if").append(q).append("=").append(it.getInterfaceClass())
+                     .append("/").append(it.getInterfaceSubclass())
+                     .append(" ep").append(it.getEndpointCount()).append(" ");
+            }
             c.close();
-            throw new IOException("没有可用的 bulk in/out 端点（这个设备不是 CDC-ACM 串口模式）");
+            throw new IOException("设备 0x" + Integer.toHexString(deviceKey(d))
+                    + " 没有 CDC bulk 端点。接口普查: " + shape
+                    + "（期望 data if=10 + comm if=2；若 if=8 说明还在 U 盘/服务模式，"
+                    + "先把相机切成串口模式再连）");
         }
         if (comm != null) c.claimInterface(comm, true);
         if (data != null) c.claimInterface(data, true);

@@ -386,10 +386,34 @@ async function transportClose(){ if (TRANSPORT){ await TRANSPORT.close(); TRANSP
 /* ------------------------------------------------------------- serial --- */
 var port = null, reader = null, readerTask = null, rx = "";
 
+/* 原生桥可能以三种形态出现，必须全认：
+     1) navigator.serial.__androidBridge  —— defineProperty 装成功
+     2) navigator.serial 是 WebView 自带的（没有 __androidBridge）而我们退到了 __serialFallback
+     3) window.__s9SerialShim 为真        —— 脚本自己打的成功标记
+   只认第 1 种会在部分机型上误判"无串口能力"，把用户赶去桌面版，而其实桥是好的。 */
+function nativeSerialInstalled(){
+  if (typeof window === "undefined") return false;
+  try {
+    if (window.__s9SerialShim === true) return true;
+    if (window.__serialFallback && window.__serialFallback.__androidBridge) return true;
+    if (window.navigator && window.navigator.serial &&
+        window.navigator.serial.__androidBridge) return true;
+  } catch (e) {}
+  return false;
+}
+
+/** 真正可用的 serial 对象：优先 navigator.serial，其次 window.__serialFallback。 */
+function serialObj(){
+  try {
+    if (window.navigator && window.navigator.serial) return window.navigator.serial;
+  } catch (e) {}
+  return window.__serialFallback || null;
+}
+
 function serialSupported(){
-  if (typeof navigator === "undefined" || !navigator.serial) return false;
-  /* 原生桥装出来的 navigator.serial 不需要 isSecureContext（app 里本来就是 assets 的 secure 环境） */
-  if (navigator.serial.__androidBridge) return true;
+  if (typeof window === "undefined") return false;
+  if (nativeSerialInstalled()) return true;   /* app 内不需要 isSecureContext */
+  if (!serialObj()) return false;
   return !!window.isSecureContext;
 }
 function usbSupported(){
@@ -399,7 +423,9 @@ function usbSupported(){
 async function serialPick(){
   if (!serialSupported()) throw new Error("当前环境不支持 WebSerial（需要桌面版 Chrome / Edge，或安卓 Chrome + localhost / HTTPS）");
   if (port && port.readable) return port;
-  var ports = await navigator.serial.getPorts();
+  var so = serialObj();
+  if (!so) throw new Error("没有可用的串口对象（原生桥未装好）");
+  var ports = await so.getPorts();
   /* 有多个已授权口时，挑 04DA:FFFE 那个相机串口，而不是盲取第一个
      （电脑上常年挂着别的 USB 串口设备时，取第一个会连错）。 */
   if (ports.length > 1){
@@ -411,11 +437,38 @@ async function serialPick(){
     if (camera) ports = [camera];
     else log.warn("已授权的串口里没看到 04DA:FFFE，取第一个");
   }
-  port = ports.length ? ports[0] : await navigator.serial.requestPort();
+  if (!ports.length){
+    var so2 = serialObj();
+    if (!so2 || typeof so2.requestPort !== "function")
+      throw new Error("没有可选的串口。相机是否已插上、是否在服务模式 / 串口模式、OTG 是否打开？");
+    port = await so2.requestPort();
+  } else {
+    port = ports[0];
+  }
   if (port && port.__androidNative){
     /* 原生端口：open 由 Java 侧做 CDC 初始化（SET_LINE_CODING 115200 8N1 +
-       SET_CONTROL_LINE_STATE DTR/RTS），页面只管发起。 */
-    await port.open({ baudRate: 115200 });
+       SET_CONTROL_LINE_STATE DTR/RTS），页面只管发起。
+       失败时 Java 会抛 "no session" / "dp0" / "permission denied" 这类内部字样，
+       对用户毫无意义——这里翻译成能照做的三句话。 */
+    try {
+      await port.open({ baudRate: 115200 });
+    } catch (e){
+      var msg = String(e && e.message ? e.message : e);
+      var hint;
+      if (/no session|dp\d|session/i.test(msg))
+        hint = "相机被独占或已掉线（安卓侧报 no session）。请：\n"
+             + "① 拔插一次 USB-C 线；② 确认相机屏幕没黑、没进休眠；\n"
+             + "③ 确认没有别的 App（相机助手 / 图传 / 文件管理器）在占用它；\n"
+             + "④ 若相机在 U 盘模式，先按第 1 步切成串口模式。";
+      else if (/permission|denied/i.test(msg))
+        hint = "USB 权限还没给。重新插线，等系统弹「允许访问 USB 设备」时点允许。";
+      else if (/no device|not found|empty/i.test(msg))
+        hint = "没有枚举到相机。确认 OTG 打开、用的是数据线（不是纯充电线）、"
+             + "相机在服务模式屏幕显示供电提示。";
+      else
+        hint = "原生串口打不开：" + msg;
+      throw new Error(hint + "\n（原始错误: " + msg + "）");
+    }
     log.ok("原生串口已打开 @115200 8N1（DTR/RTS 由 Android 侧置位）");
     return port;
   }
@@ -1543,10 +1596,20 @@ document.addEventListener("DOMContentLoaded", function(){
 
   /* 环境横幅 */
   var b = $("envBanner"), msgs = [];
-  if (!usbSupported()) msgs.push("WebUSB 不可用 —— 第 1 步（开串口）需要桌面 Chrome / Edge，或安卓 Chrome + localhost / HTTPS。");
-  if (!serialSupported() && usbSupported()) msgs.push("WebSerial 不可用 —— 第 2、3 步自动改走 <b>USB CDC-ACM（WebUSB）</b> 通路，功能相同，只需第 1 步先连上设备。");
-  else if (!serialSupported()) msgs.push("WebSerial 与 WebUSB 都不可用 —— 这个浏览器做不了第 2、3 步。");
-  if (location.protocol === "file:") msgs.push("当前是 file:// 打开，WebUSB / WebSerial 都会被浏览器禁用。请用 <b>启动网页激活器.bat</b> 起本地 http 服务。");
+  /* 安卓套壳里 navigator.usb 本来就没有（WebUSB 在 WebView 里被禁用），
+     但那不影响使用——原生桥直连 USB host，比 WebUSB 权限更少。
+     所以原生桥在的时候，一句"需要桌面版"都不该说。 */
+  var inApp = nativeSerialInstalled();
+  if (inApp) {
+    msgs.push("安卓原生 USB 直连通路已就绪（不依赖 WebUSB / 桌面浏览器）。");
+  } else {
+    if (!usbSupported()) msgs.push("WebUSB 不可用 —— 第 1 步（开串口）需要桌面 Chrome / Edge，或安卓 Chrome + localhost / HTTPS。");
+    if (!serialSupported() && usbSupported()) msgs.push("WebSerial 不可用 —— 第 2、3 步自动改走 <b>USB CDC-ACM（WebUSB）</b> 通路，功能相同，只需第 1 步先连上设备。");
+    else if (!serialSupported()) msgs.push("WebSerial 与 WebUSB 都不可用 —— 这个浏览器做不了第 2、3 步。");
+  }
+  /* 套壳里就是 file:///android_asset/，这句话对用户是纯噪音——桥已经接管了通路 */
+  if (location.protocol === "file:" && !inApp)
+    msgs.push("当前是 file:// 打开，WebUSB / WebSerial 都会被浏览器禁用。请用 <b>启动网页激活器.bat</b> 起本地 http 服务。");
   if (msgs.length) say("envBanner", "warn", msgs.join("<br />"));
 
   /* 载荷 */
