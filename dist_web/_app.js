@@ -32,7 +32,7 @@ var INFLATE = (function(){
 
     function need(n){
       while (bitcnt < n){
-        if (pos >= data.length) throw new Error("载荷截断");
+        if (pos >= data.length) throw new Error("Payload truncated");
         bitbuf |= data[pos++] << bitcnt;
         bitcnt += 8;
       }
@@ -57,7 +57,7 @@ var INFLATE = (function(){
         hit = t[len][acc];
         if (hit !== undefined) return hit;
       }
-      throw new Error("Huffman 码表损坏");
+      throw new Error("Huffman table corrupt");
     }
     function block(lt, dt){
       for (;;){
@@ -66,12 +66,12 @@ var INFLATE = (function(){
         else if (s === 256) return;
         else {
           s -= 257;
-          if (s >= 29) throw new Error("长度符号越界");
+          if (s >= 29) throw new Error("Length symbol out of range");
           var len = LBASE[s] + bits(LEXT[s]);
           var ds = sym(dt);
-          if (ds >= 30) throw new Error("距离符号越界");
+          if (ds >= 30) throw new Error("Distance symbol out of range");
           var dist = DBASE[ds] + bits(DEXT[ds]);
-          if (dist > outLen) throw new Error("回溯距离越界");
+          if (dist > outLen) throw new Error("Back-reference distance out of range");
           var start = outLen - dist, i;
           for (i = 0; i < len; i++) put(out[start + i]);
         }
@@ -83,10 +83,10 @@ var INFLATE = (function(){
       var last = bits(1), type = bits(2);
       if (type === 0){
         bitbuf = 0; bitcnt = 0;
-        if (pos + 4 > data.length) throw new Error("stored 块截断");
+        if (pos + 4 > data.length) throw new Error("Stored block truncated");
         var n = data[pos] | (data[pos + 1] << 8);
         pos += 4;
-        if (pos + n > data.length) throw new Error("stored 数据截断");
+        if (pos + n > data.length) throw new Error("Stored data truncated");
         for (i = 0; i < n; i++) put(data[pos++]);
       } else if (type === 1){
         if (!fixedL){
@@ -102,31 +102,31 @@ var INFLATE = (function(){
         for (k = 0; k < 19; k++) cl.push(0);
         for (k = 0; k < hclen; k++) cl[CLORDER[k]] = bits(3);
         var ct = makeTree(cl);
-        if (!ct) throw new Error("码长表损坏");
+        if (!ct) throw new Error("Code-length table corrupt");
         var lens = [], total = hlit + hdist;
         while (lens.length < total){
           var s2 = sym(ct), rep, m;
           if (s2 < 16){ lens.push(s2); continue; }
           if (s2 === 16){
-            if (!lens.length) throw new Error("重复码缺少前值");
+            if (!lens.length) throw new Error("Repeat code has no previous value");
             rep = 3 + bits(2);
             var prev = lens[lens.length - 1];
-            if (lens.length + rep > total) throw new Error("码长重复溢出");
+            if (lens.length + rep > total) throw new Error("Code-length repeat overflow");
             for (m = 0; m < rep; m++) lens.push(prev);
           } else if (s2 === 17){
             rep = 3 + bits(3);
-            if (lens.length + rep > total) throw new Error("码长重复溢出");
+            if (lens.length + rep > total) throw new Error("Code-length repeat overflow");
             for (m = 0; m < rep; m++) lens.push(0);
           } else {
             rep = 11 + bits(7);
-            if (lens.length + rep > total) throw new Error("码长重复溢出");
+            if (lens.length + rep > total) throw new Error("Code-length repeat overflow");
             for (m = 0; m < rep; m++) lens.push(0);
           }
         }
         var lt = makeTree(lens.slice(0, hlit)), dt = makeTree(lens.slice(hlit));
-        if (!lt || !dt) throw new Error("字面量/距离码表损坏");
+        if (!lt || !dt) throw new Error("Literal/distance table corrupt");
         block(lt, dt);
-      } else throw new Error("块类型非法");
+      } else throw new Error("Invalid block type");
       if (last) break;
     }
     return out.subarray(0, outLen);
@@ -154,10 +154,10 @@ function decodeModule(name, m){
   var addr = [], val = [], kind = [], pos = 0, i, c, w;
   for (i = 0; i < m.a.length; i++){
     c = m.o.charAt(i); w = (c === "q") ? 16 : 8;
-    if (pos + w > m.v.length) throw new Error("载荷损坏：" + name + " 第 " + i + " 条");
+    if (pos + w > m.v.length) throw new Error("Payload corrupt: " + name + " entry " + i);
     addr.push(vaOf(m.a[i])); kind.push(c); val.push(m.v.substr(pos, w)); pos += w;
   }
-  if (pos !== m.v.length) throw new Error("载荷损坏：" + name + " 值长度 " + m.v.length + " != " + pos);
+  if (pos !== m.v.length) throw new Error("Payload corrupt: " + name + " value length " + m.v.length + " != " + pos);
   return { name: name, title: m.t || name, file: m.f || (name + ".TXT"),
            addr: addr, val: val, kind: kind,
            ctl: m.ctl ? [vaOf(m.ctl[0]), vaOf(m.ctl[1])] : null,
@@ -165,9 +165,9 @@ function decodeModule(name, m){
 }
 
 function loadPayload(){
-  if (typeof window.S9_PAYLOAD !== "string") throw new Error("payload.js 未加载（必须与 index.html 同目录）");
+  if (typeof window.S9_PAYLOAD !== "string") throw new Error("payload.js is not loaded (it must be in the same folder as index.html)");
   var d = JSON.parse(new TextDecoder("utf-8").decode(INFLATE.inflate(b64ToBytes(window.S9_PAYLOAD))));
-  if (d.schema !== 10) throw new Error("载荷版本不符（需要 schema 10，当前 " + d.schema + "）");
+  if (d.schema !== 10) throw new Error("Payload version mismatch (schema 10 required, found " + d.schema + ")");
 
   var out = { meta: d, model: d.model, fw: d.fw, cps: d.cps,
               ranges: d.wr, ee: d.ee, pro: decodeModule("PRO", d.g0),
@@ -185,12 +185,12 @@ function loadPayload(){
 /* 写入区间判定：返回 null 表示合法，否则返回原因 */
 function rangeOk(vo, size){
   var i, r;
-  if (vo + size - 1 >= vaOf(S9.ee[0]) && vo <= vaOf(S9.ee[1])) return "落进 EEPROM 禁区";
+  if (vo + size - 1 >= vaOf(S9.ee[0]) && vo <= vaOf(S9.ee[1])) return "Falls inside the EEPROM no-write zone";
   for (i = 0; i < S9.ranges.length; i++){
     r = S9.ranges[i];
     if (vo >= vaOf(r[0]) && vo + size - 1 <= vaOf(r[1])) return null;
   }
-  return "不在可写区间";
+  return "Not inside a writable range";
 }
 
 /* ------------------------------------------------------------ logging --- */
@@ -276,7 +276,7 @@ function makeNativeSerialTransport(){
       /* serialPick 打开的是原生端口对象，这里只要确认真的连上了。 */
       var p = await serialPick();
       polling = true;
-      log.ok("安卓原生串口通路已打开（USB host 直连）");
+      log.ok("Android native serial path opened (direct USB host)");
       (async function(){
         while (polling && port && port.pollText){
           try {
@@ -284,7 +284,7 @@ function makeNativeSerialTransport(){
             if (chunk) feedRx(chunk);
           } catch (e){
             if (!polling) break;
-            log.warn("原生串口读取：" + e.message);
+            log.warn("Native serial read: " + e.message);
             await sleep(300);
           }
         }
@@ -310,7 +310,7 @@ function makeUsbCdcTransport(){
         if (e && e.cdcDevice) dev = e.cdcDevice;
         else throw e;
       }
-      if (!cdcFindEps(dev)) throw new Error("该设备没有可用的 CDC bulk 端点");
+      if (!cdcFindEps(dev)) throw new Error("This device has no usable CDC bulk endpoint");
       var ifNum = dev.configuration.interfaces.find(function(f){
         return f.alternates.some(function(a){ return a.interfaceClass === 0xFF; });
       });
@@ -332,7 +332,7 @@ function makeUsbCdcTransport(){
           }
         }
       })();
-      log.ok("USB CDC-ACM 通路已打开（WebUSB）");
+      log.ok("USB CDC-ACM path opened (WebUSB)");
       return this;
     },
     async write(str){
@@ -366,7 +366,7 @@ async function transportOpen(){
     try { await TRANSPORT.open(); } catch (e){
       TRANSPORT = null;
       if (!usbSupported()) throw e;
-      log.warn("WebSerial 不可用（" + e.message + "），改用 USB CDC-ACM 通路");
+      log.warn("WebSerial unavailable (" + e.message + "); falling back to the USB CDC-ACM path");
       TRANSPORT = makeUsbCdcTransport();
       await TRANSPORT.open();
     }
@@ -377,7 +377,7 @@ async function transportOpen(){
     await TRANSPORT.open();
     return TRANSPORT;
   }
-  throw new Error("这个浏览器既没有 WebSerial 也没有 WebUSB");
+  throw new Error("This browser has neither WebSerial nor WebUSB");
 }
 
 async function transportWrite(str){ var t = await transportOpen(); return t.write(str); }
@@ -421,10 +421,10 @@ function usbSupported(){
 }
 
 async function serialPick(){
-  if (!serialSupported()) throw new Error("当前环境不支持 WebSerial（需要桌面版 Chrome / Edge，或安卓 Chrome + localhost / HTTPS）");
+  if (!serialSupported()) throw new Error("This environment does not support WebSerial (use desktop Chrome / Edge, or Android Chrome over localhost / HTTPS)");
   if (port && port.readable) return port;
   var so = serialObj();
-  if (!so) throw new Error("没有可用的串口对象（原生桥未装好）");
+  if (!so) throw new Error("No serial object available (native bridge not installed)");
   var ports = await so.getPorts();
   /* 有多个已授权口时，挑 04DA:FFFE 那个相机串口，而不是盲取第一个
      （电脑上常年挂着别的 USB 串口设备时，取第一个会连错）。 */
@@ -435,12 +435,12 @@ async function serialPick(){
       if (info && (info.usbVendorId === USB_VID || info.usbProductId === USB_PID_CDC)){ camera = ports[k]; break; }
     }
     if (camera) ports = [camera];
-    else log.warn("已授权的串口里没看到 04DA:FFFE，取第一个");
+    else log.warn("04DA:FFFE not found among the authorized serial ports; using the first one");
   }
   if (!ports.length){
     var so2 = serialObj();
     if (!so2 || typeof so2.requestPort !== "function")
-      throw new Error("没有可选的串口。相机是否已插上、是否在服务模式 / 串口模式、OTG 是否打开？");
+      throw new Error("No serial port to choose from. Is the camera plugged in, in service mode / serial mode, and is OTG on?");
     port = await so2.requestPort();
   } else {
     port = ports[0];
@@ -456,32 +456,32 @@ async function serialPick(){
       var msg = String(e && e.message ? e.message : e);
       var hint;
       if (/no session|dp\d|session/i.test(msg))
-        hint = "相机被独占或已掉线（安卓侧报 no session）。请：\n"
-             + "① 拔插一次 USB-C 线；② 确认相机屏幕没黑、没进休眠；\n"
-             + "③ 确认没有别的 App（相机助手 / 图传 / 文件管理器）在占用它；\n"
-             + "④ 若相机在 U 盘模式，先按第 1 步切成串口模式。";
+        hint = "The camera is claimed by another app or has dropped off (Android reports no session). Please:\n"
+             + "(1) unplug and replug the USB-C cable; (2) make sure the camera screen is on and not asleep;\n"
+             + "(3) make sure no other app (camera helper / video transmitter / file manager) is using it;\n"
+             + "(4) if the camera is in USB mass-storage mode, switch it to serial mode by following step 1 first.";
       else if (/permission|denied/i.test(msg))
-        hint = "USB 权限还没给。重新插线，等系统弹「允许访问 USB 设备」时点允许。";
+        hint = "USB permission has not been granted. Replug the cable and tap Allow when the system asks to allow access to the USB device.";
       else if (/no device|not found|empty/i.test(msg))
-        hint = "没有枚举到相机。确认 OTG 打开、用的是数据线（不是纯充电线）、"
-             + "相机在服务模式屏幕显示供电提示。";
+        hint = "No camera was enumerated. Make sure OTG is on, you are using a data cable (not a charge-only cable), and "
+             + "the camera is in service mode with the power message on its screen.";
       else
-        hint = "原生串口打不开：" + msg;
-      throw new Error(hint + "\n（原始错误: " + msg + "）");
+        hint = "Native serial port could not be opened: " + msg;
+      throw new Error(hint + "\n(Original error: " + msg + ")");
     }
-    log.ok("原生串口已打开 @115200 8N1（DTR/RTS 由 Android 侧置位）");
+    log.ok("Native serial port opened @115200 8N1 (DTR/RTS set by the Android side)");
     return port;
   }
   if (port && port.__androidPort){ await port.open({ baudRate: 115200 }); return port; }
   await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none", bufferSize: 4096 });
-  log.ok("串口已打开 @115200 8N1");
+  log.ok("Serial port opened @115200 8N1");
   /* 必须显式拉 DTR + RTS：命令行工具（tools/mlconsole.py:104）的 DCB 就是
      fDtrControl = fRtsControl = 1。WebSerial 默认不置这两根线，相机侧可能
      因此一直不发送任何字节 —— 这正是「写入静默、读回全无」的物理原因。 */
   try {
     await port.setSignals({ dataTerminalReady: true, requestToSend: true });
-    log.ok("DTR/RTS 已拉高");
-  } catch (e){ log.warn("无法设置 DTR/RTS（" + e.message + "），若相机无回传请换桌面版浏览器"); }
+    log.ok("DTR/RTS asserted");
+  } catch (e){ log.warn("Could not set DTR/RTS (" + e.message + "); if the camera sends nothing back, try a desktop browser"); }
   serialStartReader();
   return port;
 }
@@ -501,7 +501,7 @@ function serialStartReader(){
           feedRx(dec.decode(r.value, { stream: true }));
         }
       }
-    } catch (e){ log.err("串口读取出错：" + e.message); }
+    } catch (e){ log.err("Serial read error: " + e.message); }
     finally { readerTask = null; }
   })();
 }
@@ -532,9 +532,9 @@ function gateReport(){
   try { link = linkReady(); } catch (e){ linkWhy = e.message; }
   if (!link){
     if (typeof TRANSPORT === "undefined" || !TRANSPORT){
-      linkWhy = "TRANSPORT 为空：还没点「连接相机串口」";
+      linkWhy = "TRANSPORT is empty: \"Connect camera serial port\" has not been clicked yet";
     } else {
-      linkWhy = "TRANSPORT=" + TRANSPORT.name + "，但 linkReady() 判定为未连接";
+      linkWhy = "TRANSPORT=" + TRANSPORT.name + ", but linkReady() reports not connected";
     }
   }
   try { model = window.__camModel || sessionStorage.getItem("camModel") || ""; } catch (e){}
@@ -556,17 +556,17 @@ function renderGate(){
   if (!el) return;
   var g = gateReport();
   var rows = [
-    ["串口链路 linkReady()", g.link ? "OK" : "未连接", g.link ? "ok" : "err"],
-    ["底层通路 TRANSPORT", g.transport, g.link ? "ok" : "dim"],
-    ["port.writable", g.portWritable ? "有" : "无", g.portWritable ? "ok" : "dim"],
-    ["机型 __camModel", g.model || "(空)", g.modelOk ? "ok" : "err"],
-    ["所选方案", g.plan || "(未选)", g.plan ? "ok" : "err"],
-    ["渲染后端", (window.__rendererInfo && window.__rendererInfo.provider)
-        ? String(window.__rendererInfo.provider).split(" ")[0] : "未知",
+    ["Serial link linkReady()", g.link ? "OK" : "Not connected", g.link ? "ok" : "err"],
+    ["Underlying transport TRANSPORT", g.transport, g.link ? "ok" : "dim"],
+    ["port.writable", g.portWritable ? "yes" : "no", g.portWritable ? "ok" : "dim"],
+    ["Model __camModel", g.model || "(empty)", g.modelOk ? "ok" : "err"],
+    ["Selected plan", g.plan || "(none)", g.plan ? "ok" : "err"],
+    ["Renderer backend", (window.__rendererInfo && window.__rendererInfo.provider)
+        ? String(window.__rendererInfo.provider).split(" ")[0] : "unknown",
      (window.__rendererInfo && window.__rendererInfo.provider
         && String(window.__rendererInfo.provider).indexOf("null") === 0) ? "err" : "ok"],
-    ["navigator.usb", g.usb ? "支持" : "不支持", g.usb ? "ok" : "dim"],
-    ["navigator.serial", g.serial ? "支持" : "不支持", g.serial ? "ok" : "dim"]
+    ["navigator.usb", g.usb ? "supported" : "not supported", g.usb ? "ok" : "dim"],
+    ["navigator.serial", g.serial ? "supported" : "not supported", g.serial ? "ok" : "dim"]
   ];
   var html = '<table class="gate-tbl">';
   for (var i = 0; i < rows.length; i++){
@@ -604,19 +604,19 @@ function ensureModelButton(){
   var b = document.createElement("button");
   b.id = "btnModelViaSerial";
   b.className = "blue";
-  b.textContent = "从串口读取机型";
+  b.textContent = "Read model from serial";
   b.style.marginTop = "8px";
   b.onclick = async function(){
-    b.disabled = true; b.textContent = "正在问…";
+    b.disabled = true; b.textContent = "Asking…";
     var m = await probeModelViaSerial();
     if (m){
       window.__camModel = m;
       try { sessionStorage.setItem("camModel", m); } catch (e){}
       refreshInstallButtons();
-      say("serialMsg", "ok", "从串口读到机型 <b>" + m + "</b>，校验通过，安装按钮已放行。");
+      say("serialMsg", "ok", "Read model <b>" + m + "</b> from the serial port; verification passed and the install buttons are enabled.");
     } else {
-      b.disabled = false; b.textContent = "从串口读取机型";
-      say("serialMsg", "err", "串口没有回型号（ver / version / model 三条都试过了）。请把下方日志里这几次的原始回包发给我。");
+      b.disabled = false; b.textContent = "Read model from serial";
+      say("serialMsg", "err", "The serial port did not return a model (ver / version / model were all tried). Please send me the raw replies from the log below.");
     }
   };
   box.appendChild(b);
@@ -625,7 +625,7 @@ function setSerialBadge(on){
   var b = document.getElementById("serialBadge");
   if (!b) return;
   b.className = "badge" + (on ? " ok" : "");
-  b.textContent = on ? "已连接" : "未连接";
+  b.textContent = on ? "Connected" : "Not connected";
   document.getElementById("btnSerialConnect").disabled = on;
   document.getElementById("btnSerialDisconnect").disabled = !on;
   /* 安装/下发类按钮统一走 refreshInstallButtons()，不要再在这里复制一份判断 */
@@ -665,7 +665,7 @@ async function swrite(s){
   /* 兜底：只有没有 WebSerial（安卓 Chrome）时才会到这里 —— 复用第 1 步
      已经 claim 住的 04DA:2370 FF/A0/B0 bulk 端点。桌面永远走不到。 */
   if (TRANSPORT && (TRANSPORT.name === "usb-cdc" || TRANSPORT.name === "native-serial")) return TRANSPORT.write(s);
-  throw new Error("串口未打开");
+  throw new Error("Serial port is not open");
 }
 
 function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
@@ -747,12 +747,12 @@ async function probeModelViaSerial(){
       buf = rx.slice(Math.max(0, base - rxDropped));
       /* 服务模式 CMD 0x02 给 "DSCD641"，串口命令给 "Modelname: DC-S9"，两种都认 */
       var m = buf.match(/DSC[0-9A-Z]{4,6}/);
-      if (m){ window.__camModelRaw = m[0]; log.ok("串口 " + CMDS[ci] + " → " + m[0]); return m[0]; }
+      if (m){ window.__camModelRaw = m[0]; log.ok("Serial " + CMDS[ci] + " → " + m[0]); return m[0]; }
       var m2 = buf.match(/Modelname:\s*(DC-[A-Z0-9]+)/i);
-      if (m2){ window.__camModelRaw = m2[1]; log.ok("串口 " + CMDS[ci] + " → " + m2[1]); return m2[1]; }
+      if (m2){ window.__camModelRaw = m2[1]; log.ok("Serial " + CMDS[ci] + " → " + m2[1]); return m2[1]; }
       if (buf.length > 600) break;
     }
-    log.info("串口 " + CMDS[ci] + " 无型号回包，试下一条");
+    log.info("Serial " + CMDS[ci] + " returned no model, trying the next one");
   }
   return null;
 }
@@ -764,12 +764,12 @@ async function ensureModelVerified(force){
   try {
     var st = await usbProbe();
     renderUsbGrid(st);
-    log.ok("只读校验通过：model=" + st.model);
+    log.ok("Read-only verification passed: model=" + st.model);
     return modelVerified();
   } catch (e){
     var msg = (e && e.message) || "";
-    if (e && e.cdcDevice) msg = "相机已在串口模式（04DA:FFFE），没有厂商接口";
-    log.warn("WebUSB 只读校验拿不到机型：" + msg);
+    if (e && e.cdcDevice) msg = "The camera is already in serial mode (04DA:FFFE) and has no vendor interface";
+    log.warn("WebUSB read-only verification could not read the model: " + msg);
   }
   /* 通路二：串口链路问一次型号 */
   try {
@@ -777,7 +777,7 @@ async function ensureModelVerified(force){
     if (m2){
       window.__camModel = m2;
       try { sessionStorage.setItem("camModel", m2); } catch (er){}
-      log.ok("串口问询得到机型：" + m2);
+      log.ok("Model obtained by serial query: " + m2);
       return modelVerified();
     }
   } catch (e){}
@@ -800,8 +800,8 @@ function renderUsbGrid(st){
 function modelGateReason(){
   var m = "";
   try { m = window.__camModel || sessionStorage.getItem("camModel") || ""; } catch (e){}
-  if (!m) return "机型未知：两条路都还没成功过（第 1 步 WebUSB 与串口问询）。";
-  return "机型校验未通过：读到 " + m + "，要求 " + MODEL_ALIASES.join(" 或 ") + "。";
+  if (!m) return "Model unknown: neither path has succeeded yet (step 1 WebUSB and serial query).";
+  return "Model verification failed: read " + m + ", required " + MODEL_ALIASES.join(" or ") + ".";
 }
 var usbDev = null;
 
@@ -882,7 +882,7 @@ function sumOk(buf){
 /* 打开相机的 FF/A0/B0 厂商接口。只认服务模式 04DA:2370：
    串口模式 04DA:FFFE 上没有厂商接口，调用方要用 usbPickGranted("cdc") 单独处理。 */
 async function usbOpen(){
-  if (!usbSupported()) throw new Error("当前环境不支持 WebUSB（需要桌面 Chrome / Edge，或安卓 Chrome + localhost / HTTPS）");
+  if (!usbSupported()) throw new Error("This environment does not support WebUSB (use desktop Chrome / Edge, or Android Chrome over localhost / HTTPS)");
   if (usbDev && usbDev.opened) return usbDev;
   var dev = await usbPickGranted("service");
   if (!dev){
@@ -894,7 +894,7 @@ async function usbOpen(){
       ] });
     } catch (e){
       if (e && e.name === "NotFoundError")
-        throw new Error("没有找到兼容设备：确认相机已用 USB-C 连上，且已按第 1 步的说明进入服务模式（设备管理器里应出现 04DA:2370）。如果设备管理器显示的是 04DA:FFFE，说明相机已经在串口模式——直接用第 2 步的「连接串口」即可，不需要再做第 1 步。");
+        throw new Error("No compatible device found: make sure the camera is connected over USB-C and has entered service mode as described in step 1 (04DA:2370 should appear in the device manager). If the device manager shows 04DA:FFFE instead, the camera is already in serial mode: just use \"Connect serial\" in step 2 and skip step 1.");
       throw e;
     }
   }
@@ -907,11 +907,11 @@ async function usbOpen(){
   await dev.open();
   if (dev.configuration === null) await dev.selectConfiguration(1);
   var found = hasVendorIf(dev);
-  if (!found) throw new Error("设备 04DA:2370 上没有 FF/A0/B0 厂商接口——确认相机在服务模式，而不是已被别的程序（LUMIX Tether 等）占用");
+  if (!found) throw new Error("Device 04DA:2370 has no FF/A0/B0 vendor interface. Make sure the camera is in service mode and not claimed by another program (LUMIX Tether, etc.)");
   try { await dev.claimInterface(found.num); } catch (e){ /* 已占有时忽略 */ }
   try { await dev.selectAlternateInterface(found.num, found.alt); } catch (e){}
   usbDev = dev;
-  log.ok("WebUSB 已连接 04DA:2370（接口 " + found.num + "）");
+  log.ok("WebUSB connected to 04DA:2370 (interface " + found.num + ")");
   return dev;
 }
 
@@ -955,8 +955,8 @@ async function usbExchange(dev, pkt, expectedCmd){
     await ctrl(dev, 1);
     resp = await bulkIn(dev, 0x400);
   }
-  if (resp.length < 16 || !sumOk(resp)) throw new Error("短包校验失败（长度 " + resp.length + "）");
-  if (resp[3] !== expectedCmd) throw new Error("命令回显不符：期望 0x" + expectedCmd.toString(16) + "，得到 0x" + resp[3].toString(16));
+  if (resp.length < 16 || !sumOk(resp)) throw new Error("Short-packet check failed (length " + resp.length + ")");
+  if (resp[3] !== expectedCmd) throw new Error("Command echo mismatch: expected 0x" + expectedCmd.toString(16) + ", got 0x" + resp[3].toString(16));
   return resp;
 }
 
@@ -973,10 +973,10 @@ async function usbReadCbw(dev, cbw){
   await bulkOut(dev, cbw);
   await sleep(100);
   var data = await bulkIn(dev, Math.max(expected, 0x400));
-  if (data.length !== expected) throw new Error("CBW 数据长度不符：" + data.length + " != " + expected);
+  if (data.length !== expected) throw new Error("CBW data length mismatch: " + data.length + " != " + expected);
   var csw = await bulkIn(dev, 0x400);
   if (csw.length === 0) csw = await bulkIn(dev, 0x400);
-  if (!cswOk(csw, expected)) throw new Error("CSW 校验失败");
+  if (!cswOk(csw, expected)) throw new Error("CSW check failed");
   return data;
 }
 
@@ -1089,8 +1089,8 @@ async function verifyByReadback(dev, map, onStep){
     if (off === null){ unreadable.push(a); continue; }
     if (cfg === null){
       try { cfg = await usbReadCbw(dev, pktConfig(0x10, true)); }
-      catch (e){ throw new Error("配置块读回失败：" + e.message); }
-      if (cfg.length < WIN_LEN) throw new Error("配置块长度不符：" + cfg.length);
+      catch (e){ throw new Error("Config block read-back failed: " + e.message); }
+      if (cfg.length < WIN_LEN) throw new Error("Config block length mismatch: " + cfg.length);
     }
     var lo = u32le(cfg, off), hi = u32le(cfg, off + 4), rec = map[a];
     var okLo = rec.lo.m ? ((lo & rec.lo.m) >>> 0) === ((rec.lo.v & rec.lo.m) >>> 0) : true;
@@ -1120,7 +1120,7 @@ function linkReady(){
 }
 
 async function dqQword(addr, waitMs){
-  if (!linkReady()) throw new Error("串口未打开");
+  if (!linkReady()) throw new Error("Serial port is not open");
   var base = rxAbs();
   await swrite("dq " + addr.toString(16) + "\r");
   var m = await waitRx(new RegExp(DUMP_RE_SRC), waitMs || 1500, base);
@@ -1177,20 +1177,20 @@ async function usbProbe(){
 
 async function usbSetSelector(value){
   var st = await usbProbe();
-  if (!isTargetModel(st.model)) throw new Error("机型不是 " + MODEL_ALIASES.join("/") + "（读到 " + st.model + "）");
-  if (st.saved10 !== 0 || st.saved11 !== 0) throw new Error("EEPROM 存档不是原厂值，拒绝写入");
+  if (!isTargetModel(st.model)) throw new Error("Model is not " + MODEL_ALIASES.join("/") + " (read " + st.model + ")");
+  if (st.saved10 !== 0 || st.saved11 !== 0) throw new Error("EEPROM saved values are not stock; refusing to write");
   if (value === 1 && st.live === 1) return { st: st, already: true };
-  if (value === 1 && st.live !== 0) throw new Error("RAM 9340 当前为 " + st.live + "，非 0 非 1，拒绝写入");
+  if (value === 1 && st.live !== 0) throw new Error("RAM 9340 is currently " + st.live + " (neither 0 nor 1); refusing to write");
   var ack = await usbExchange(st.dev, pktSelector(value), 0x34);
   /* 期望 16 字节全零短包（含校验位），与 mlservice.py 的校验一致 */
   var zeros = true, i;
   for (i = 0; i < ack.length; i++) if (ack[i] !== 0x00) { zeros = false; break; }
-  if (!zeros) log.warn("ACK 不是全零短包（长度 " + ack.length + "）：" + Array.prototype.join.call(ack, ","));
+  if (!zeros) log.warn("ACK is not an all-zero short packet (length " + ack.length + "): " + Array.prototype.join.call(ack, ","));
   var after = u16le(await usbReadCbw(st.dev, pktConfig(0x10, true)), 0x680);
-  if (after !== value) throw new Error("写后回读不符：期望 " + value + "，得到 " + after);
+  if (after !== value) throw new Error("Read-back after write does not match: expected " + value + ", got " + after);
   var s10 = u16le(await usbReadCbw(st.dev, pktConfig(0x10, false)), 0x680);
   var s11 = u16le(await usbReadCbw(st.dev, pktConfig(0x11, false)), 0x680);
-  if (s10 !== 0 || s11 !== 0) throw new Error("EEPROM 存档被意外改动，立即断电");
+  if (s10 !== 0 || s11 !== 0) throw new Error("EEPROM saved values changed unexpectedly; power off immediately");
   return { st: st, already: false, live: after };
 }
 
@@ -1210,7 +1210,7 @@ function buildLines(modNames){
   var uniq = {}, order = [], key, e;
   for (k = 0; k < modNames.length; k++){
     m = S9.all[modNames[k]];
-    if (!m) throw new Error("未知模块 " + modNames[k]);
+    if (!m) throw new Error("Unknown module " + modNames[k]);
     for (i = 0; i < m.addr.length; i++){
       key = m.addr[i];
       if (!(key in uniq)){
@@ -1225,7 +1225,7 @@ function buildLines(modNames){
   }
   var raw = 0;
   for (k = 0; k < modNames.length; k++) raw += S9.all[modNames[k]].addr.length;
-  if (raw !== order.length) log.info("同一地址跨模块重复，已合并：" + raw + " -> " + order.length + " 条写入");
+  if (raw !== order.length) log.info("Same address repeated across modules, merged: " + raw + " -> " + order.length + " writes");
 
   for (k = 0; k < order.length; k++){
     e = uniq[order[k]];
@@ -1255,7 +1255,7 @@ function buildLines(modNames){
 
 async function runLines(built, label, progBar){
   var t0 = Date.now(), i, ln;
-  log.info("开始下发 " + label + "：" + built.writes + " 条写入 / " + built.lines.length + " 行");
+  log.info("Starting to send " + label + ": " + built.writes + " writes / " + built.lines.length + " lines");
   /* 先确认串口有回传再动手：shell 一旦不回话，316 条会在 48 秒里安安静静
      写进虚空，事后只能靠猜。读一次 dq，两次都不回就提前告警。 */
   if (linkReady()){
@@ -1267,8 +1267,8 @@ async function runLines(built, label, progBar){
     if (hasVa){
       var lp = await dqQword(firstVa, 1500);
       if (!lp){ await sleep(400); lp = await dqQword(firstVa, 1500); }
-      if (!lp) log.warn("串口读不回来（dq 无回传）—— 相机终端可能没就绪，本次下发无法校验");
-      else log.ok("串口回传正常（dq 0x" + firstVa.toString(16) + " 有应答）");
+      if (!lp) log.warn("Serial read-back failed (no dq reply): the camera terminal may not be ready, so this send cannot be verified");
+      else log.ok("Serial reply OK (dq 0x" + firstVa.toString(16) + " answered)");
     }
   }
   var rxBase = rxAbs();   /* 发送前取回显基线（绝对读位置）：END 回显可能在最后一条的 sleep 期间就已到达 */
@@ -1303,7 +1303,7 @@ async function runLines(built, label, progBar){
           var sg = await dqQword(sv, 1500);
           if (!sg){ await sleep(300); sg = await dqQword(sv, 1500); }
           if (!sg){
-            log.err("分段校验 " + mk + "：dq 0x" + sv.toString(16) + " 无回传 —— 串口已断，后续不再发");
+            log.err("Segment check " + mk + ": no reply for dq 0x" + sv.toString(16) + " - serial link is down, not sending any more");
             alive = false; break;
           }
           var sExp = null, sk;
@@ -1317,20 +1317,20 @@ async function runLines(built, label, progBar){
             var hiM = sExp.maskHi ? (((sg.hi & sExp.maskHi) >>> 0) === ((sExp.wantHi & sExp.maskHi) >>> 0)) : true;
             okSeg = loM && hiM;
           }
-          if (okSeg) log.ok("分段校验 " + mk + " 通过（#" + probeNo + "，dq 0x" + sv.toString(16) + " 已对上）");
-          else log.warn("分段校验 " + mk + "：dq 0x" + sv.toString(16) + " 读回 0x" +
-                        (sg.lo >>> 0).toString(16) + "/0x" + (sg.hi >>> 0).toString(16) + "，与期望不符");
+          if (okSeg) log.ok("Segment check " + mk + " passed (#" + probeNo + ", dq 0x" + sv.toString(16) + " matched)");
+          else log.warn("Segment check " + mk + ": dq 0x" + sv.toString(16) + " read back 0x" +
+                        (sg.lo >>> 0).toString(16) + "/0x" + (sg.hi >>> 0).toString(16) + ", which does not match the expected value");
         }
       }
     }
   }
   if (!alive){
     /* 探针没回，说明 shell 已死：不再空等 20 秒，直接给出定位结论 */
-    log.err("已中止：" + probeNo + " 号分段探针之后相机无应答，写入未全部完成");
+    log.err("Aborted: the camera stopped answering after segment probe #" + probeNo + "; the writes are not all complete");
     return { ok: false, deadAt: probeNo, writes: built.writes };
   }
   if (progBar) progBar.style.width = "100%";
-  log.ok("全部 " + built.writes + " 条已发出，用时 " + ((Date.now() - t0) / 1000).toFixed(1) + "s");
+  log.ok("All " + built.writes + " writes sent, took " + ((Date.now() - t0) / 1000).toFixed(1) + "s");
   /* 判据是「值有没有写进去」：改写成串口 dq 读回，与写入同一条链路。
      （USB 配置块读回只在服务模式的厂商接口存在时可用，第 2 步用不上。） */
   var vr = await readbackCheck(built);
@@ -1349,44 +1349,44 @@ async function readbackCheck(built){
   }
   var map = foldExpects(slots);
   var keyN = Object.keys(map).length;
-  if (!keyN) return { skipped: true, reason: "包里没有 eq/ed 写入" };
+  if (!keyN) return { skipped: true, reason: "The pack has no eq/ed writes" };
   /* 串口优先。第 2 步下发时相机必然在 CDC 串口模式（04DA:FFFE），
      那时 USB 厂商接口（04DA:2370）已经不存在，USB 读回根本用不了。 */
   if (linkReady()){
     var rs = await verifyBySerial(map, function(i, n){
-      if (i % 20 === 0) log.info("串口读回 " + i + "/" + n);
+      if (i % 20 === 0) log.info("Serial read-back " + i + "/" + n);
     });
     if (rs.dead){
-      log.err("串口读回无应答（dq 没有回传），写入是否生效无法确认");
-      return { error: "串口读回无应答（dq 无回传）" };
+      log.err("Serial read-back got no answer (no dq reply); cannot confirm whether the writes took effect");
+      return { error: "Serial read-back got no answer (no dq reply)" };
     }
-    if (rs.ok && rs.checked) log.ok("串口读回通过：" + rs.checked + " 个 qword 与期望一致");
-    else if (rs.bad.length) log.err("串口读回不符 " + rs.bad.length + " 处，第一处 @0x" + hex9(rs.bad[0].a) +
-      "：读回 lo=0x" + (rs.bad[0].lo >>> 0).toString(16) + " / hi=0x" + (rs.bad[0].hi >>> 0).toString(16));
-    else log.warn("串口读回：" + rs.unreadable.length + " 个 qword 没有回传");
+    if (rs.ok && rs.checked) log.ok("Serial read-back passed: " + rs.checked + " qwords match the expected values");
+    else if (rs.bad.length) log.err("Serial read-back mismatch at " + rs.bad.length + " place(s), first at @0x" + hex9(rs.bad[0].a) +
+      ": read lo=0x" + (rs.bad[0].lo >>> 0).toString(16) + " / hi=0x" + (rs.bad[0].hi >>> 0).toString(16));
+    else log.warn("Serial read-back: " + rs.unreadable.length + " qwords returned no reply");
     return rs;
   }
   if (!usbDev || !usbDev.opened){
-    log.info("串口与 USB 都没有打开，跳过读回校验");
-    return { skipped: true, reason: "串口与 USB 都未连接" };
+    log.info("Neither serial nor USB is open; skipping read-back verification");
+    return { skipped: true, reason: "Neither serial nor USB is connected" };
   }
   try {
     var r = await verifyByReadback(usbDev, map, function(i, n){
-      if (i % 20 === 0) log.info("读回校验 " + (i + 1) + "/" + n);
+      if (i % 20 === 0) log.info("Read-back verification " + (i + 1) + "/" + n);
     });
     if (r.unreadable.length){
-      log.warn("有 " + r.unreadable.length + " 个 qword 落在读回窗口之外（0x" + hex9(r.unreadable[0]) +
-               " 起），无法用当前通道校验；这些站点只能靠机内菜单肉眼确认");
+      log.warn(r.unreadable.length + " qword(s) fall outside the read-back window (starting at 0x" + hex9(r.unreadable[0]) +
+               "), so they cannot be verified on the current channel; those sites can only be confirmed by looking at the in-camera menu");
     }
     if (r.ok && r.checked){
-      log.ok("读回校验通过：" + r.checked + " 个 qword 与期望完全一致");
+      log.ok("Read-back verification passed: " + r.checked + " qwords exactly match the expected values");
     } else if (!r.ok){
-      log.err("读回校验失败 " + r.bad.length + " 处，第一处 @0x" + hex9(r.bad[0].a) +
-              "：读回 lo=0x" + (r.bad[0].lo >>> 0).toString(16) + " / hi=0x" + (r.bad[0].hi >>> 0).toString(16));
+      log.err("Read-back verification failed at " + r.bad.length + " place(s), first at @0x" + hex9(r.bad[0].a) +
+              ": read lo=0x" + (r.bad[0].lo >>> 0).toString(16) + " / hi=0x" + (r.bad[0].hi >>> 0).toString(16));
     }
     return r;
   } catch (e){
-    log.err("读回校验通道出错：" + e.message);
+    log.err("Read-back verification channel error: " + e.message);
     return { error: e.message };
   }
 }
@@ -1399,15 +1399,15 @@ function renderPlans(){
   var box = $("planGrid");
   if (!box) return;
   var items = [
-    { k:"prores", t:"A · 原生 ProRes 解锁",
-      d:"在「录制文件格式」里直接出现 ProRes 422 / 422 HQ（42 档）；MOV 质量列表底部出现 200–800M All-Intra（43 档）。只改机内菜单表，不动编码路径。",
-      packs:["S9_0B","S9_MENU"], label:"A · 原生 ProRes 解锁" },
-    { k:"nr0", t:"B · 0% 降噪 / 0% 锐化",
-      d:"28 个 NR 与锐化站点全链路归零，只动 ISP，不碰编码格式与分辨率。任意格式下都可单独用。",
-      packs:["S9_NR0"], label:"B · 0% 降噪" },
-    { k:"both", t:"C · ProRes 解锁 + 0% 降噪",
-      d:"A + B 一次装完：既有 ProRes / All-Intra 菜单，又全程 0% 降噪锐化。最常用，推荐。",
-      packs:["S9_0B","S9_NR0","S9_MENU"], label:"C · ProRes + 0% 降噪" }
+    { k:"prores", t:"A · Native ProRes unlock",
+      d:"ProRes 422 / 422 HQ (42 entries) appears directly under “Recording file format”; 200–800M All-Intra (43 entries) appears at the bottom of the MOV quality list. Only the in-camera menu table is changed; the encoding path is untouched.",
+      packs:["S9_0B","S9_MENU"], label:"A · Native ProRes unlock" },
+    { k:"nr0", t:"B · 0% noise reduction / 0% sharpening",
+      d:"All 28 NR and sharpening sites are zeroed across the whole chain. Only the ISP is changed; the encoding format and resolution are untouched. Can be used on its own with any format.",
+      packs:["S9_NR0"], label:"B · 0% noise reduction" },
+    { k:"both", t:"C · ProRes unlock + 0% noise reduction",
+      d:"A + B installed in one go: the ProRes / All-Intra menu plus 0% noise reduction and sharpening throughout. Most commonly used; recommended.",
+      packs:["S9_0B","S9_NR0","S9_MENU"], label:"C · ProRes + 0% noise reduction" }
   ];
   box.innerHTML = "";
   items.forEach(function(it, idx){
@@ -1432,23 +1432,23 @@ function selectedPlan(){
    码率取该档所挂原厂档位的标称值（4K/C4K 50p 与 6K = 200M，4K/C4K 25p 与 FHD 100p = 150M）；
    补丁只改分辨率与切片，不改码率。menu = 机内必须先选的原厂档位。 */
 var MODE_SPEC = {
-  "2kog_120p":      { n:"2K OG 3:2 100/120p 150m",        out:"1920×1280 @100 / 119.88p",         menu:"MOV · FHD 119.88p 或 100p",         note:"100p 需 PAL" },
-  "2kog_120p_1352": { n:"2K OG 3:2 100p 150m（1352）",    out:"1920×1280 @100p（强制 1352 行）",   menu:"MOV · FHD 100p（需 PAL）",          note:"需 PAL" },
-  "2kog_120p_2x2":  { n:"2K OG 3:2 100p 150m（2×2）",     out:"1920×1280 @100p（2×2 方像素）",     menu:"MOV · FHD 100p（需 PAL）",          note:"需 PAL；方像素修正" },
-  "2kog_60p":       { n:"2K OG 3:2 48–60p 200m",          out:"1920×1280 @48 / 50 / 60p",         menu:"MOV · 4K 50 / 59.94 / 48p",         note:"关 E-防抖" },
-  "3k_cs_120p":     { n:"3K CS 2.5:1 100/120p 150m",      out:"2880×1152 @100 / 119.88p",         menu:"MOV · FHD 119.88p 或 100p",         note:"100p 需 PAL" },
-  "3k_us_120p":     { n:"3K US 3:1 100/120p 150m",        out:"2880×960 @100 / 119.88p",          menu:"MOV · FHD 119.88p 或 100p",         note:"100p 需 PAL" },
-  "3kog_100p":      { n:"3K OG 3:2 100p 150m",            out:"2880×1920 @100.00p",               menu:"MOV · FHD 100p（需 PAL）",          note:"需 PAL；关 E-防抖" },
-  "3kog_100p_exp":  { n:"3K OG 3:2 100p 150m（别名）",    out:"同 3K OG 100p（完全等价）",         menu:"MOV · FHD 100p（需 PAL）",          note:"与上一档等价的别名" },
-  "3kog_2880":      { n:"3K OG 3:2 48–60p 200m",          out:"2880×1920 @48 / 50 / 60p",         menu:"MOV · 4K 50 / 59.94 / 48p",         note:"关 E-防抖" },
-  "3kog_2976":      { n:"3K OG 3:2 48–60p 200m（2976）",  out:"2976×1984 @48 / 50 / 60p",         menu:"MOV · 4K 50 / 59.94 / 48p",         note:"关 E-防抖" },
-  "cs4k_240":       { n:"4K CS 2.4:1 48–60p 200m",        out:"3840×1600 / 4096×1728 @48/50/60p", menu:"MOV / C4K · 4K 50 / 59.94 / 48p",   note:"关 E-防抖" },
+  "2kog_120p":      { n:"2K OG 3:2 100/120p 150m",        out:"1920×1280 @100 / 119.88p",         menu:"MOV · FHD 119.88p or 100p",         note:"100p requires PAL" },
+  "2kog_120p_1352": { n:"2K OG 3:2 100p 150m (1352)",    out:"1920×1280 @100p (forced 1352 lines)",   menu:"MOV · FHD 100p (PAL required)",          note:"PAL required" },
+  "2kog_120p_2x2":  { n:"2K OG 3:2 100p 150m (2×2)",     out:"1920×1280 @100p (2×2 square pixels)",     menu:"MOV · FHD 100p (PAL required)",          note:"PAL required; square-pixel correction" },
+  "2kog_60p":       { n:"2K OG 3:2 48–60p 200m",          out:"1920×1280 @48 / 50 / 60p",         menu:"MOV · 4K 50 / 59.94 / 48p",         note:"Turn off E-stabilization" },
+  "3k_cs_120p":     { n:"3K CS 2.5:1 100/120p 150m",      out:"2880×1152 @100 / 119.88p",         menu:"MOV · FHD 119.88p or 100p",         note:"100p requires PAL" },
+  "3k_us_120p":     { n:"3K US 3:1 100/120p 150m",        out:"2880×960 @100 / 119.88p",          menu:"MOV · FHD 119.88p or 100p",         note:"100p requires PAL" },
+  "3kog_100p":      { n:"3K OG 3:2 100p 150m",            out:"2880×1920 @100.00p",               menu:"MOV · FHD 100p (PAL required)",          note:"PAL required; turn off E-stabilization" },
+  "3kog_100p_exp":  { n:"3K OG 3:2 100p 150m (alias)",    out:"Same as 3K OG 100p (fully equivalent)",         menu:"MOV · FHD 100p (PAL required)",          note:"Alias equivalent to the previous mode" },
+  "3kog_2880":      { n:"3K OG 3:2 48–60p 200m",          out:"2880×1920 @48 / 50 / 60p",         menu:"MOV · 4K 50 / 59.94 / 48p",         note:"Turn off E-stabilization" },
+  "3kog_2976":      { n:"3K OG 3:2 48–60p 200m (2976)",  out:"2976×1984 @48 / 50 / 60p",         menu:"MOV · 4K 50 / 59.94 / 48p",         note:"Turn off E-stabilization" },
+  "cs4k_240":       { n:"4K CS 2.4:1 48–60p 200m",        out:"3840×1600 / 4096×1728 @48/50/60p", menu:"MOV / C4K · 4K 50 / 59.94 / 48p",   note:"Turn off E-stabilization" },
   "cs4k_25p":       { n:"4K CS 2.4:1 24–30p 150m",        out:"3840×1600 / 4096×1728 @24/25/30p", menu:"MOV / C4K · 4K 25 / 24 / 29.97p",   note:"" },
-  "cs4k_83":        { n:"4K XP 8:3 48–60p 200m",          out:"3840×1440 / 4096×1536 @48/50/60p", menu:"MOV / C4K · 4K 50 / 59.94 / 48p",   note:"关 E-防抖" },
-  "cs6k_25p":       { n:"6K CS 2.37:1 24–30p 200m",       out:"5952×2512 @24 / 25 / 30p",         menu:"MOV · 6K 25 / 24 / 29.97p",         note:"25p 需 PAL（NTSC 为 29.97/23.98）" },
-  "3k169_120p":     { n:"3K 16:9 120p 150m（实测 PASS）", out:"2880×1600 @119.88p",              menu:"MOV · FHD 119.88p（需 NTSC）",      note:"HEVC 10-bit 4:2:0；裁切 5952×3312；读出 2362 MP/s = 传感器上限 1.00x；2026-12-10 真机能录能回放" },
-  "x422_4k_og_50p": { n:"4K OG 3:2 变形 4:2:2 50p 200m",  out:"3840×2160 @50p（DAR 3:2 需 remux）", menu:"MOV · 4K 50p（H.264 10-bit 4:2:2）", note:"H.264 10-bit 4:2:2 / yuv422p10le；3:2 取景压扁属预期" },
-  "x422_4k_5994p":  { n:"4K OG 3:2 变形 4:2:2 60p 200m（实测 PASS）",  out:"3840×2160 @59.94p（DAR 3:2 需 remux）", menu:"MOV · 4K 59.94p（H.264 10-bit 4:2:2 · 200M · NTSC）", note:"H.264 High 4:2:2 / yuv422p10le / 190.5 Mbps；3:2 全幅压入 16:9，取景边界与 6K OG 一致；像素率 497.2 MP/s = 原厂编码器上限 1.00x" }
+  "cs4k_83":        { n:"4K XP 8:3 48–60p 200m",          out:"3840×1440 / 4096×1536 @48/50/60p", menu:"MOV / C4K · 4K 50 / 59.94 / 48p",   note:"Turn off E-stabilization" },
+  "cs6k_25p":       { n:"6K CS 2.37:1 24–30p 200m",       out:"5952×2512 @24 / 25 / 30p",         menu:"MOV · 6K 25 / 24 / 29.97p",         note:"25p requires PAL (NTSC gives 29.97/23.98)" },
+  "3k169_120p":     { n:"3K 16:9 120p 150m (tested PASS)", out:"2880×1600 @119.88p",              menu:"MOV · FHD 119.88p (NTSC required)",      note:"HEVC 10-bit 4:2:0; crop 5952×3312; readout 2362 MP/s = sensor limit 1.00x; recorded and played back on a real camera on 2026-12-10" },
+  "x422_4k_og_50p": { n:"4K OG 3:2 anamorphic 4:2:2 50p 200m",  out:"3840×2160 @50p (DAR 3:2 needs remux)", menu:"MOV · 4K 50p (H.264 10-bit 4:2:2)", note:"H.264 10-bit 4:2:2 / yuv422p10le; the squeezed 3:2 framing is expected" },
+  "x422_4k_5994p":  { n:"4K OG 3:2 anamorphic 4:2:2 60p 200m (tested PASS)",  out:"3840×2160 @59.94p (DAR 3:2 needs remux)", menu:"MOV · 4K 59.94p (H.264 10-bit 4:2:2 · 200M · NTSC)", note:"H.264 High 4:2:2 / yuv422p10le / 190.5 Mbps; full 3:2 frame squeezed into 16:9, framing bounds match 6K OG; pixel rate 497.2 MP/s = stock encoder limit 1.00x" }
 };
 function renderModes(){
   var sel = $("modeSel");
@@ -1458,7 +1458,7 @@ function renderModes(){
     var sp = MODE_SPEC[m.name] || { n: m.name };
     var o = document.createElement("option");
     o.value = m.name;
-    o.textContent = (sp.n || m.name) + "  (" + m.addr.length + " 条)";
+    o.textContent = (sp.n || m.name) + "  (" + m.addr.length + " writes)";
     sel.appendChild(o);
   });
   if (sel.options.length) sel.selectedIndex = 0;
@@ -1473,9 +1473,9 @@ function renderModeInfo(){
   box.innerHTML =
     '<div class="alert info">' +
     '<b>' + (sp.n || k) + '</b><br />' +
-    '目标输出：' + (sp.out || "—") + '<br />' +
-    '机内需先选原厂档位：<code>' + (sp.menu || "—") + '</code>' +
-    (sp.note ? '<br />备注：' + sp.note : '') +
+    'Target output: ' + (sp.out || "—") + '<br />' +
+    'Stock mode to select in the camera first: <code>' + (sp.menu || "—") + '</code>' +
+    (sp.note ? '<br />Notes: ' + sp.note : '') +
     '</div>';
 }
 
@@ -1516,7 +1516,7 @@ function analyzeMulti(names){
   cl.sort(function(a, b){ return a.a - b.a; });
   var slot = {}, slotClash = [];
   for (i = 0; i < names.length; i++){
-    var sp = MODE_SPEC[names[i]] || {}, s = sp.menu || "（未标注）";
+    var sp = MODE_SPEC[names[i]] || {}, s = sp.menu || "(not specified)";
     if (!slot[s]) slot[s] = [];
     slot[s].push(sp.n || names[i]);
   }
@@ -1526,23 +1526,23 @@ function analyzeMulti(names){
   return { raw: raw, writes: order.length, conflicts: cl, slotClash: slotClash };
 }
 function multiInfoHtml(names, an){
-  if (!names.length) return "<div class=\"alert info\">勾选至少一档。</div>";
+  if (!names.length) return "<div class=\"alert info\">Tick at least one mode.</div>";
   var bad = an.conflicts.length || an.slotClash.length;
   var h = "<div class=\"alert " + (bad ? "warn" : "ok") + "\">" +
-    "已选 <b>" + names.length + "</b> 档 · 原始 " + an.raw + " 条 → 合并后 <b>" + an.writes + "</b> 条" +
-    "（去重 " + (an.raw - an.writes) + " 条，预计 " + (an.writes / S9.cps).toFixed(0) + " 秒）";
+    "Selected <b>" + names.length + "</b> mode(s) · raw " + an.raw + " writes → <b>" + an.writes + "</b> after merging" +
+    " (" + (an.raw - an.writes) + " duplicates removed, about " + (an.writes / S9.cps).toFixed(0) + " s)";
   if (an.conflicts.length){
-    h += "<br />同址不同值 <b>" + an.conflicts.length + "</b> 处（以后勾选者为准）：";
+    h += "<br />Same address, different values: <b>" + an.conflicts.length + "</b> (the later-ticked mode wins):";
     for (var i = 0; i < Math.min(5, an.conflicts.length); i++){
       var c = an.conflicts[i];
       h += "<br /><code>0x" + hex9(c.a) + "</code> ← " + c.mods.join(" → ");
     }
-    if (an.conflicts.length > 5) h += "<br />… 其余 " + (an.conflicts.length - 5) + " 处按同一规则覆盖";
+    if (an.conflicts.length > 5) h += "<br />… the other " + (an.conflicts.length - 5) + " are overridden by the same rule";
   } else {
-    h += "<br />地址级零冲突：所选档位可以同时驻留。";
+    h += "<br />No address-level conflicts: the selected modes can coexist.";
   }
   if (an.slotClash.length){
-    h += "<br />同一原厂菜单槽被多档占用（只有最后下发的那档生效）：";
+    h += "<br />The same stock menu slot is used by several modes (only the last one sent takes effect):";
     for (var j = 0; j < an.slotClash.length; j++)
       h += "<br />· <code>" + an.slotClash[j].menu + "</code> ← " + an.slotClash[j].mods.join(" / ");
   }
@@ -1553,13 +1553,13 @@ function renderMultiList(){
   if (!box) return;
   var groups = {}, order = [];
   S9.custom.forEach(function(m){
-    var sp = MODE_SPEC[m.name] || {}, key = sp.menu || "（未标注）";
+    var sp = MODE_SPEC[m.name] || {}, key = sp.menu || "(not specified)";
     if (!groups[key]){ groups[key] = []; order.push(key); }
     groups[key].push(m);
   });
   var h = "";
   order.forEach(function(slot){
-    h += "<div class=\"multi-slot\"><div class=\"multi-slot-h\">原厂档位 <code>" + slot + "</code></div><div class=\"mode-list\">";
+    h += "<div class=\"multi-slot\"><div class=\"multi-slot-h\">Stock mode <code>" + slot + "</code></div><div class=\"mode-list\">";
     groups[slot].forEach(function(m){
       var sp = MODE_SPEC[m.name] || { n: m.name };
       h += "<label class=\"chip\"><input type=\"checkbox\" value=\"" + m.name + "\" /> <b>" +
@@ -1601,25 +1601,25 @@ document.addEventListener("DOMContentLoaded", function(){
      所以原生桥在的时候，一句"需要桌面版"都不该说。 */
   var inApp = nativeSerialInstalled();
   if (inApp) {
-    msgs.push("安卓原生 USB 直连通路已就绪（不依赖 WebUSB / 桌面浏览器）。");
+    msgs.push("Android native direct-USB path is ready (does not depend on WebUSB or a desktop browser).");
   } else {
-    if (!usbSupported()) msgs.push("WebUSB 不可用 —— 第 1 步（开串口）需要桌面 Chrome / Edge，或安卓 Chrome + localhost / HTTPS。");
-    if (!serialSupported() && usbSupported()) msgs.push("WebSerial 不可用 —— 第 2、3 步自动改走 <b>USB CDC-ACM（WebUSB）</b> 通路，功能相同，只需第 1 步先连上设备。");
-    else if (!serialSupported()) msgs.push("WebSerial 与 WebUSB 都不可用 —— 这个浏览器做不了第 2、3 步。");
+    if (!usbSupported()) msgs.push("WebUSB is unavailable: step 1 (enabling the serial port) needs desktop Chrome / Edge, or Android Chrome over localhost / HTTPS.");
+    if (!serialSupported() && usbSupported()) msgs.push("WebSerial is unavailable: steps 2 and 3 automatically use the <b>USB CDC-ACM (WebUSB)</b> path instead, with the same features; you only need to connect the device in step 1 first.");
+    else if (!serialSupported()) msgs.push("Neither WebSerial nor WebUSB is available: this browser cannot do steps 2 and 3.");
   }
   /* 套壳里就是 file:///android_asset/，这句话对用户是纯噪音——桥已经接管了通路 */
   if (location.protocol === "file:" && !inApp)
-    msgs.push("当前是 file:// 打开，WebUSB / WebSerial 都会被浏览器禁用。请用 <b>启动网页激活器.bat</b> 起本地 http 服务。");
+    msgs.push("This page was opened from file://, where the browser disables WebUSB / WebSerial. Serve it over local http or https instead (for example, the launcher script for your platform in the repository).");
   if (msgs.length) say("envBanner", "warn", msgs.join("<br />"));
 
   /* 载荷 */
   try {
     loadPayload();
-    log.ok("载荷就绪：schema " + S9.meta.schema + " · " + S9.model + " FW " + S9.fw +
-           " · ProRes " + S9.pro.addr.length + " 条 · 原生 " + S9.native.length +
-           " 包 · 自定义 " + S9.custom.length + " 档");
+    log.ok("Payload ready: schema " + S9.meta.schema + " · " + S9.model + " FW " + S9.fw +
+           " · ProRes " + S9.pro.addr.length + " writes · native " + S9.native.length +
+           " packs · custom " + S9.custom.length + " modes");
   } catch (e){
-    say("envBanner", "err", "载荷解包失败：" + e.message);
+    say("envBanner", "err", "Failed to unpack payload: " + e.message);
     log.err(e.message);
     return;
   }
@@ -1632,7 +1632,7 @@ document.addEventListener("DOMContentLoaded", function(){
   /* ---- 第 1 步：WebUSB ---- */
   $("btnUsbProbe").onclick = async function(){
     try {
-      say("usbMsg", "info", "正在连接相机并只读校验…");
+      say("usbMsg", "info", "Connecting to the camera and verifying (read-only)…");
       var st = await usbProbe();
       $("usbGrid").classList.remove("hide");
       $("kvModel").textContent = st.model;
@@ -1644,10 +1644,10 @@ document.addEventListener("DOMContentLoaded", function(){
       $("kvEp").textContent = "FF/A0/B0 · EP " + usbEp(st.dev, "out") + " / " + usbEp(st.dev, "in");
       $("btnUsbEnable").disabled = false;
       $("btnUsbDisable").disabled = false;
-      if (!isTargetModel(st.model)) say("usbMsg", "warn", "机型识别不是 " + MODEL_ALIASES.join("/") + "（读到 " + st.model + "），请勿继续写入。");
-      else if (st.live === 1) say("usbMsg", "ok", "RAM 9340 已经是 1 —— 串口已开启，保持开机拔插线即可进第 2 步。");
-      else say("usbMsg", "ok", "只读校验通过。点下一步写入 <code>RAM 9340=1</code>。");
-      log.ok("只读校验通过：model=" + st.model + " live=" + st.live);
+      if (!isTargetModel(st.model)) say("usbMsg", "warn", "The detected model is not " + MODEL_ALIASES.join("/") + " (read " + st.model + "). Do not continue writing.");
+      else if (st.live === 1) say("usbMsg", "ok", "RAM 9340 is already 1: the serial port is enabled. Keep the camera on, unplug and replug the cable, then go to step 2.");
+      else say("usbMsg", "ok", "Read-only verification passed. Click the next button to write <code>RAM 9340=1</code>.");
+      log.ok("Read-only verification passed: model=" + st.model + " live=" + st.live);
       try { if (linkReady()) setSerialBadge(true); } catch (e){}
     } catch (e){
       /* 相机已在串口模式：认到设备了，但没有厂商接口读寄存器。
@@ -1655,36 +1655,36 @@ document.addEventListener("DOMContentLoaded", function(){
       if (e && e.cdcDevice){
         var cd = e.cdcDevice;
         say("usbMsg", "ok",
-          "已识别到相机，它现在处于 <b>CDC 串口模式</b>（04DA:FFFE）。" +
-          "<b>第 1 步已经完成了</b>——串口就是这一步要开的东西，不用退回去，也不用重进服务模式。<br />" +
-          "直接点第 2 步的「连接相机串口」。");
-        log.ok("第 1 步完成：相机已在 CDC 串口模式（04DA:FFFE）");
+          "The camera was detected and is now in <b>CDC serial mode</b> (04DA:FFFE)." +
+          "<b>Step 1 is already done</b>: the serial port is exactly what this step opens, so there is no need to go back or re-enter service mode.<br />" +
+          "Just click \"Connect camera serial port\" in step 2.");
+        log.ok("Step 1 complete: the camera is already in CDC serial mode (04DA:FFFE)");
         if ($("btnSerialConnect")) $("btnSerialConnect").classList.add("primary");
         return;
       }
       var msg = (e && e.message) || String(e);
-      if (/NotFoundError|No device selected|找不到/.test(msg))
-        msg = "没有选中设备（弹窗被取消或没有勾选相机）。请再点一次，在弹窗里选中 04DA:2370。";
+      if (/NotFoundError|No device selected/.test(msg))
+        msg = "No device was selected (the pop-up was cancelled or the camera was not chosen). Click again and select 04DA:2370 in the pop-up.";;
       say("usbMsg", "err", msg); log.err(msg);
     }
   };
 
   $("btnUsbEnable").onclick = async function(){
     try {
-      say("usbMsg", "info", "写入 RAM 9340=1 …");
+      say("usbMsg", "info", "Writing RAM 9340=1 …");
       var r = await usbSetSelector(1);
-      if (r.already) say("usbMsg", "ok", "已经开启（9340=1）。<b>保持开机，拔插 USB-C 线</b>，然后进第 2 步。");
-      else say("usbMsg", "ok", "已写入并回读确认 <code>9340=1</code>，EEPROM 未变。<b>保持开机，拔插 USB-C 线</b>，然后进第 2 步。");
-      log.ok("RAM 9340=1 已确认");
+      if (r.already) say("usbMsg", "ok", "Already enabled (9340=1). <b>Keep the camera on, unplug and replug the USB-C cable</b>, then go to step 2.");
+      else say("usbMsg", "ok", "Written and read back to confirm <code>9340=1</code>; EEPROM unchanged. <b>Keep the camera on, unplug and replug the USB-C cable</b>, then go to step 2.");
+      log.ok("RAM 9340=1 confirmed");
     } catch (e){ say("usbMsg", "err", e.message); log.err(e.message); }
   };
 
   $("btnUsbDisable").onclick = async function(){
     try {
-      say("usbMsg", "info", "还原 RAM 9340=0 …");
+      say("usbMsg", "info", "Restoring RAM 9340=0 …");
       await usbSetSelector(0);
-      say("usbMsg", "ok", "已还原 <code>9340=0</code>。串口关闭，相机回到普通 USB 模式。");
-      log.ok("RAM 9340=0 已确认");
+      say("usbMsg", "ok", "Restored <code>9340=0</code>. The serial port is closed and the camera is back in normal USB mode.");
+      log.ok("RAM 9340=0 confirmed");
     } catch (e){ say("usbMsg", "err", e.message); log.err(e.message); }
   };
 
@@ -1700,53 +1700,53 @@ document.addEventListener("DOMContentLoaded", function(){
       try { renderGate(); } catch (e){}
       if (!mv && !document.getElementById("btnModelViaSerial")){
         say("serialMsg", "warn",
-            "串口通了，但<b>机型还没校验</b>——安装按钮保持禁用（防止机型不符时盲写 RAM）。<br />" +
-            "两种解法任选：<br />" +
-            "① 让相机回到服务模式（拔插线，出现「由连接的设备提供 USB 供电」），点第 1 步的「连接并只读校验」；<br />" +
-            "② 保持当前串口连接，点下面这个按钮让我从串口问一次型号。<br />" +
-            '<button id="btnModelViaSerial" class="blue" style="margin-top:8px">从串口读取机型</button>');
+            "The serial port is up, but the <b>model has not been verified</b>: the install buttons stay disabled (to prevent blind RAM writes if the model does not match).<br />" +
+            "Pick either fix:<br />" +
+            "(1) Put the camera back into service mode (unplug and replug the cable until “USB power is being supplied by the connected device” appears), then click “Connect and verify (read-only)” in step 1;<br />" +
+            "(2) Keep the current serial connection and click the button below to query the model over serial.<br />" +
+            '<button id="btnModelViaSerial" class="blue" style="margin-top:8px">Read model from serial</button>');
         var bms = $("btnModelViaSerial");
         if (bms) bms.onclick = async function(){
-          bms.disabled = true; bms.textContent = "正在问…";
+          bms.disabled = true; bms.textContent = "Asking…";
           var m = await probeModelViaSerial();
           if (m){
             window.__camModel = m;
             try { sessionStorage.setItem("camModel", m); } catch (e){}
             setSerialBadge(true);
-            say("serialMsg", "ok", "从串口读到机型 <b>" + m + "</b>" +
-                (isTargetModel(m) ? "，校验通过，安装按钮已放行。" : "，与要求的 " + MODEL_ALIASES.join("/") + " 不符，仍保持锁定。"));
+            say("serialMsg", "ok", "Read model <b>" + m + "</b> from the serial port" +
+                (isTargetModel(m) ? "; verification passed and the install buttons are enabled." : "; it does not match the required " + MODEL_ALIASES.join("/") + ", so the buttons stay locked."));
           } else {
-            say("serialMsg", "err", "串口没有回型号。请在下方日志里看原始回包；也可以走解法①让相机进服务模式。");
-            bms.disabled = false; bms.textContent = "从串口读取机型";
+            say("serialMsg", "err", "The serial port did not return a model. Check the raw reply in the log below; you can also use fix (1) to put the camera into service mode.");
+            bms.disabled = false; bms.textContent = "Read model from serial";
           }
         };
       }
-      say("serialMsg", "info", "串口已连接（" + (t.name === "webserial" ? "WebSerial" : "WebUSB CDC-ACM") +
-          "），正在确认相机是否回话 …");
+      say("serialMsg", "info", "Serial port connected (" + (t.name === "webserial" ? "WebSerial" : "WebUSB CDC-ACM") +
+          "); checking whether the camera responds …");
       /* 连上就验一次：dq 补丁表首地址，顺便看它现在是库存值还是已改过。
          这一步能在 1.5 秒内回答「链路到底通不通」，不必等到下发 48 秒后才发现。 */
       var PTR = 0x11c44ba70, STOCK = 0x0fa00fb0, PATCHED = 0x1e5b4000;
       var g = null;
-      try { g = await dqQword(PTR, 1500); } catch (e){ log.err("dq 探测出错：" + e.message); }
+      try { g = await dqQword(PTR, 1500); } catch (e){ log.err("dq probe error: " + e.message); }
       if (!g){
         await sleep(400);
         try { g = await dqQword(PTR, 1500); } catch (e){}
       }
       if (!g){
-        log.err("相机不回答 dq（0x" + PTR.toString(16) + "）：链路已开但读不到任何值");
+        log.err("Camera does not answer dq (0x" + PTR.toString(16) + "): the link is open but no value can be read");
         say("serialMsg", "err",
-            "串口打开了，但相机<b>不回话</b>（<code>dq</code> 无应答）。先别点安装——下发会变盲写。<br />" +
-            "排查顺序：① 确认相机在服务模式（屏幕有「由连接的设备提供 USB 供电」）；" +
-            "② 用任意串口终端 115200 8N1 手打 <code>dq 0</code>，看有没有 <code>地址: 值 值</code> 回一行；" +
-            "③ 若终端也不回，说明是终端层（DTR/驱动/端口选错），不是本页的问题。");
+            "The serial port is open, but the camera <b>is not responding</b> (no answer to <code>dq</code>). Do not click install yet: sending would be a blind write.<br />" +
+            "Troubleshooting order: (1) make sure the camera is in service mode (the screen shows “USB power is being supplied by the connected device”); " +
+            "(2) type <code>dq 0</code> by hand in any serial terminal at 115200 8N1 and see whether a line like <code>address: value value</code> comes back; " +
+            "(3) if the terminal does not reply either, the problem is at the terminal layer (DTR / driver / wrong port), not this page.");
       } else {
-        var cur = g.lo >>> 0, tag = "未知";
-        if (cur === STOCK) tag = "库存值（尚未打补丁）";
-        else if (cur === PATCHED) tag = "已改成 scratch（补丁在位）";
-        log.ok("链路正常：dq 0x" + PTR.toString(16) + " → 0x" + cur.toString(16).padStart(8, "0") + "（" + tag + "）");
+        var cur = g.lo >>> 0, tag = "unknown";
+        if (cur === STOCK) tag = "stock value (not patched yet)";
+        else if (cur === PATCHED) tag = "changed to scratch (patch in place)";
+        log.ok("Link OK: dq 0x" + PTR.toString(16) + " → 0x" + cur.toString(16).padStart(8, "0") + " (" + tag + ")");
         say("serialMsg", "ok",
-            "串口已连接，相机回话正常。<br />菜单指针 0x" + PTR.toString(16) + " 当前 = <code>0x" +
-            cur.toString(16).padStart(8, "0") + "</code>（" + tag + "）。选好下方方案后点「安装所选方案」。");
+            "Serial port connected and the camera is responding normally.<br />Menu pointer 0x" + PTR.toString(16) + " is currently <code>0x" +
+            cur.toString(16).padStart(8, "0") + "</code> (" + tag + "). After choosing a plan below, click “Install selected plan”.");
       }
     } catch (e){ say("serialMsg", "err", e.message); log.err(e.message); }
   };
@@ -1755,7 +1755,7 @@ document.addEventListener("DOMContentLoaded", function(){
     await serialClose();
     say("serialMsg", "", "");
     try { refreshInstallButtons(); } catch (e){}
-    log.info("串口已断开");
+    log.info("Serial port disconnected");
   };
 
   /* 按钮禁用时点击不会触发 onclick，用户只会看到「点了没反应」。
@@ -1772,10 +1772,10 @@ document.addEventListener("DOMContentLoaded", function(){
         if (bt.id !== "btnInstallPlan" && bt.id !== "btnOneMode" && bt.id !== "btnMultiInstall") return;
         ev.preventDefault();
         var reason;
-        if (!linkReady()) reason = "串口还没连上。先点上方「连接相机串口」。";
+        if (!linkReady()) reason = "The serial port is not connected yet. Click \"Connect camera serial port\" above first.";
         else reason = modelGateReason();
         say("proMsg", "err", reason);
-        log.err("下发被闸门拦下：" + reason);
+        log.err("Send blocked by the gate: " + reason);
         bt.classList.add("shake");
         setTimeout(function(){ bt.classList.remove("shake"); }, 600);
       }, true);
@@ -1784,11 +1784,11 @@ document.addEventListener("DOMContentLoaded", function(){
 
   $("btnInstallPlan").onclick = async function(){
     var plan = selectedPlan();
-    if (!plan){ say("proMsg", "err", "请先选一个方案（A / B / C）。"); return; }
+    if (!plan){ say("proMsg", "err", "Please select a plan first (A / B / C)."); return; }
     await runPack(plan.packs, plan.label, "proMsg",
       plan.k === "nr0"
-        ? "已下发 0% 降噪 / 0% 锐化。这个方案不动菜单，装完即可直接拍。"
-        : "已下发 " + plan.label + "。<b>拔掉 USB 线</b>，进「录制文件格式」应直接看到 ProRes，MOV 质量列表底部应看到 200M–800M All-Intra；若没变化，再切一次 PAL/NTSC 或录制格式强制刷新。",
+        ? "Sent 0% noise reduction / 0% sharpening. This plan does not touch the menu; you can shoot right after installing."
+        : "Sent " + plan.label + ". <b>Unplug the USB cable</b>; under “Recording file format” you should see ProRes directly, and 200M–800M All-Intra at the bottom of the MOV quality list. If nothing changed, switch PAL/NTSC or the recording format once to force a refresh.",
       $("progBar"));
   };
 
@@ -1805,32 +1805,32 @@ document.addEventListener("DOMContentLoaded", function(){
     if (!modelVerified()){
       var camModel = "";
       try { camModel = window.__camModel || sessionStorage.getItem("camModel") || ""; } catch (e){}
-      say(msgId, "err", "机型校验未通过（当前=" + (camModel || "未知") + "）。" + modelGateReason());
-      log.err("runPack 拒绝下发：机型 " + (camModel || "未知") + " 未通过 modelVerified()");
+      say(msgId, "err", "Model verification failed (current=" + (camModel || "unknown") + "). " + modelGateReason());
+      log.err("runPack refused to send: model " + (camModel || "unknown") + " did not pass modelVerified()");
       return;
     }
     try {
       var built = buildLines(names);
-      say(msgId, "info", "合计 " + built.writes + " 条写入，预计 " + (built.writes / S9.cps).toFixed(0) +
-        " 秒。全程串口直连下发，不落 SD 卡。");
+      say(msgId, "info", "Total " + built.writes + " writes, about " + (built.writes / S9.cps).toFixed(0) +
+        " s. Everything is sent over the direct serial connection, not via the SD card.");
       if (bar){ $("progWrap").classList.add("on"); bar.style.width = "0%"; }
       var res = await runLines(built, label, bar || null);
       if (bar){ bar.style.width = "100%"; setTimeout(function(){ $("progWrap").classList.remove("on"); }, 1200); }
       var vr = res && res.verify ? res.verify : null;
       if (vr && vr.error){
-        say(msgId, "warn", "已下发 " + label + "，但读回校验通道出错：<code>" + vr.error +
-            "</code>。以机内菜单是否出现新档位为准。");
+        say(msgId, "warn", "Sent " + label + ", but the read-back verification channel failed: <code>" + vr.error +
+            "</code>. Go by whether the new mode appears in the in-camera menu.");
       } else if (vr && vr.skipped){
-        say(msgId, "info", "已下发 " + label + "。<b>未做读回校验</b>（" + vr.reason +
-            "）。请按下面的机内步骤确认。");
+        say(msgId, "info", "Sent " + label + ". <b>Read-back verification was not done</b> (" + vr.reason +
+            "). Please confirm with the in-camera steps below.");
       } else if (vr && vr.ok && vr.checked){
-        say(msgId, "ok", "已下发 <b>" + label + "</b>，读回校验通过：" + vr.checked + " 个 qword 与期望一致。" +
+        say(msgId, "ok", "Sent <b>" + label + "</b>; read-back verification passed: " + vr.checked + " qwords match the expected values." +
             (okText ? " " + okText : ""));
       } else if (vr && vr.ok === false){
-        say(msgId, "err", "已下发 " + label + "，但读回 <b>" + vr.bad.length + " 处不符</b>（第一处 0x" +
-            hex9(vr.bad[0].a) + "）。可能串口链路丢命令，重跑一次；仍不符就断开重进服务模式。");
+        say(msgId, "err", "Sent " + label + ", but the read-back has <b>" + vr.bad.length + " mismatch(es)</b> (first at 0x" +
+            hex9(vr.bad[0].a) + "). The serial link may have dropped commands; run it once more, and if it still mismatches, disconnect and re-enter service mode.");
       } else {
-        say(msgId, "ok", okText || ("已下发 " + label + "。"));
+        say(msgId, "ok", okText || ("Sent " + label + "."));
       }
     } catch (e){
       say(msgId, "err", e.message); log.err(e.message);
@@ -1842,15 +1842,15 @@ document.addEventListener("DOMContentLoaded", function(){
     var k = $("modeSel").value;
     if (!k) return;
     var sp = MODE_SPEC[k] || {};
-    runPack([k], "拍摄模式 " + (sp.n || k), "modeMsg",
-      "已下发 <b>" + (sp.n || k) + "</b>。机内先选 <code>" + (sp.menu || "对应原厂档位") +
-      "</code>，再切到另一个画质档、切回目标档位一次，让传感器重读主 LUT 才生效。", null);
+    runPack([k], "Shooting mode " + (sp.n || k), "modeMsg",
+      "Sent <b>" + (sp.n || k) + "</b>. In the camera, first select <code>" + (sp.menu || "the corresponding stock mode") +
+      "</code>, then switch to another quality setting and back to the target mode once so the sensor reloads its main LUT; only then does it take effect.", null);
   };
 
 
   /* ---- 多档一并导入（一个帧率一档） ---- */
   function multiLabel(names){
-    return names.length + " 档合并（" + names.map(function(k){ return (MODE_SPEC[k] || {}).n || k; }).join(" + ") + "）";
+    return names.length + " mode(s) merged (" + names.map(function(k){ return (MODE_SPEC[k] || {}).n || k; }).join(" + ") + ")";
   }
   $("btnMultiAll").onclick = function(){
     Array.prototype.forEach.call($("multiList").querySelectorAll("input[type=checkbox]"), function(i){ i.checked = true; });
@@ -1866,10 +1866,10 @@ document.addEventListener("DOMContentLoaded", function(){
     if (!r.names.length) return;
     try {
       var built = buildLines(r.names);
-      var head = ["# S9 多档合并脚本（" + r.names.length + " 档）",
-                  "# 生成 " + new Date().toISOString(),
-                  "# 合并后 " + built.writes + " 条写入；同址以后出现者为准",
-                  "# 档位: " + r.names.join(", "), ""];
+      var head = ["# S9 merged multi-mode script (" + r.names.length + " modes)",
+                  "# Generated " + new Date().toISOString(),
+                  "# After merge: " + built.writes + " writes; for the same address the later one wins",
+                  "# Modes: " + r.names.join(", "), ""];
       var body = built.lines.filter(function(l){ return /^(eq|ed) /.test(l); });
       var txt = head.concat(body).join("\r\n") + "\r\n";
       var blob = new Blob([txt], { type: "text/plain" });
@@ -1877,7 +1877,7 @@ document.addEventListener("DOMContentLoaded", function(){
       a.href = URL.createObjectURL(blob);
       a.download = "S9_MULTI_" + r.names.length + "MODE.TXT";
       document.body.appendChild(a); a.click(); a.remove();
-      say("multiMsg", "ok", "已导出 " + built.writes + " 条写入到 <code>" + a.download + "</code>。");
+      say("multiMsg", "ok", "Exported " + built.writes + " writes to <code>" + a.download + "</code>.");
     } catch (e){ say("multiMsg", "err", e.message); }
   };
   $("btnMultiInstall").onclick = function(){
@@ -1886,12 +1886,12 @@ document.addEventListener("DOMContentLoaded", function(){
     var risky = r.an.conflicts.length || r.an.slotClash.length;
     if (risky && MULTI_PENDING !== r.names.join(",")){
       MULTI_PENDING = r.names.join(",");
-      say("multiMsg", "warn", "存在同址冲突或同槽占用（见上方分析）。<b>再点一次「合并安装所选」</b> 将按勾选顺序覆盖下发。");
+      say("multiMsg", "warn", "There are same-address conflicts or shared slots (see the analysis above). <b>Click “Merge and install selected” once more</b> to send them, overriding in the order ticked.");
       return;
     }
     MULTI_PENDING = null;
     runPack(r.names, multiLabel(r.names), "multiMsg",
-      "多档已下发：每个用到的原厂档位各切进去一次，让传感器重读主 LUT。", null);
+      "Modes sent: switch into each stock mode used once so the sensor reloads its main LUT.", null);
   };
 
   $("btnVerify").onclick = async function(){
@@ -1906,14 +1906,14 @@ document.addEventListener("DOMContentLoaded", function(){
       var map = foldExpects(built.lines.map(slotOf).filter(Boolean));
       var rows = [];
       if (!linkReady()){
-        say("proMsg", "warn", "要先连接串口（第 2 步「连接相机串口」）才能读回核对。");
+        say("proMsg", "warn", "Connect the serial port first (step 2, “Connect camera serial port”) before verifying by read-back.");
         return;
       }
       var vr = await verifyBySerial(map, function(i, n){
-        if (i % 20 === 0) log.info("核对 " + i + "/" + n);
+        if (i % 20 === 0) log.info("Verifying " + i + "/" + n);
       });
       if (vr.dead){
-        say("proMsg", "err", "<code>dq</code> 没有任何回传，一个值都没读到。请先用串口终端手打 <code>dq 0</code> 确认终端就绪。");
+        say("proMsg", "err", "<code>dq</code> returned nothing; not a single value was read. First type <code>dq 0</code> by hand in a serial terminal to confirm the terminal is ready.");
         return;
       }
       var modOf = {};
@@ -1924,24 +1924,24 @@ document.addEventListener("DOMContentLoaded", function(){
       Object.keys(map).forEach(function(k){
         var qa = Number(k), bad = vr.bad.filter(function(b){ return b.a === qa; })[0];
         rows.push({ a: qa, got: bad ? ("lo=0x" + (bad.lo >>> 0).toString(16) + " hi=0x" + (bad.hi >>> 0).toString(16))
-                                    : ("期望 0x" + (map[qa].lo.v >>> 0).toString(16)),
+                                    : ("expected 0x" + (map[qa].lo.v >>> 0).toString(16)),
                     ok: !bad, mod: modOf[qa] || "-" });
       });
       vr.unreadable.forEach(function(a){
-        rows.push({ a: a, got: "未读回", ok: null, mod: modOf[a] || "-" });
+        rows.push({ a: a, got: "not read back", ok: null, mod: modOf[a] || "-" });
       });
       var okN = rows.filter(function(r){ return r.ok === true; }).length;
       var unknownN = rows.filter(function(r){ return r.ok === null; }).length;
-      var h = "<table><thead><tr><th>地址</th><th>回读</th><th>判定</th><th>模块</th></tr></thead><tbody>";
+      var h = "<table><thead><tr><th>Address</th><th>Read-back</th><th>Result</th><th>Module</th></tr></thead><tbody>";
       rows.slice(0, 60).forEach(function(r){
-        h += "<tr><td class=\"mono\">0x" + hex16(r.a) + "</td><td class=\"mono\">" + (r.got || "无响应") +
-             "</td><td>" + (r.ok === true ? "PATCHED" : r.ok === null ? "未校验" : "不符") +
+        h += "<tr><td class=\"mono\">0x" + hex16(r.a) + "</td><td class=\"mono\">" + (r.got || "no response") +
+             "</td><td>" + (r.ok === true ? "PATCHED" : r.ok === null ? "unverified" : "mismatch") +
              "</td><td class=\"mono\">" + r.mod + "</td></tr>";
       });
       say("proMsg", okN + unknownN === rows.length ? "ok" : "warn",
-          "核对 " + rows.length + " 个 qword：" + okN + " 条读回一致" +
-          (unknownN ? "，" + unknownN + " 条落在读回窗口外（需机内肉眼确认）" : "") +
-          (rows.length - okN - unknownN ? "，" + (rows.length - okN - unknownN) + " 条不符" : "") + "。");
+          "Verified " + rows.length + " qwords: " + okN + " read back identical" +
+          (unknownN ? ", " + unknownN + " outside the read-back window (confirm by eye in the camera)" : "") +
+          (rows.length - okN - unknownN ? ", " + (rows.length - okN - unknownN) + " mismatched" : "") + ".");
       $("logBox").insertAdjacentHTML("beforeend", h);
     } catch (e){ say("proMsg", "err", e.message); log.err(e.message); }
   };
@@ -1951,8 +1951,8 @@ document.addEventListener("DOMContentLoaded", function(){
   $("btnCopyLog").onclick = async function(){
     try {
       await navigator.clipboard.writeText($("logBox").innerText);
-      log.ok("日志已复制");
-    } catch (e){ log.err("复制失败：" + e.message); }
+      log.ok("Log copied");
+    } catch (e){ log.err("Copy failed: " + e.message); }
   };
 });
 
@@ -2041,10 +2041,10 @@ document.addEventListener("DOMContentLoaded", function(){
         + "border-radius:6px;padding:6px 8px;margin:8px 0;white-space:pre-wrap;word-break:break-all;";
       bar.parentNode.insertBefore(host, bar.nextSibling);
     }
-    host.textContent = "渲染后端: " + (info.mode || "?")
+    host.textContent = "Renderer backend: " + (info.mode || "?")
       + " · " + (info.provider || "?")
       + " · Android " + (info.sdk || "?")
-      + "\n机型: " + (info.device || "?");
+      + "\nModel: " + (info.device || "?");
   }
 
   window.__rendererHook = render;
