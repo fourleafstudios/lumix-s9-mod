@@ -172,9 +172,20 @@ EXTRA_422 = (
 )
 
 
+# 未通过真机验证的档位不进入 web 激活器（用户 2026-12-10 要求）。
+# 判定标准：只有实测「能录 + 能正常回放 + 画面干净」的档才列白名单。
+WEB_EXCLUDE = {
+    "3kcs237_120p",   # 能录能回放，但花屏/彩色噪点（裁切不在 ISP 合法画布表内）
+    "3k240p",         # 触发 slot<->res_id 自洽校验，机身提示「请关闭相机重新打开」
+    "fhd_240p",       # 240p 路线二，尚未真机确认
+}
+
+
 def emit_modes(args):
     mods = {}
     for key in sorted(mlmode_s9.MODES):
+        if key in WEB_EXCLUDE:
+            continue
         step = mls9txt.build_mode(key)
         ops = ops_from_text(step.lines)
         for va, _w, _k in ops:
@@ -239,6 +250,8 @@ def main():
     for name, fn in (("S9_0B", mls9txt.build_s0b), ("S9_MENU", mls9txt.build_menu), ("S9_NR0", mls9txt.build_s1)):
         checks += verify_single(nat, name, fn().lines)
     for key in sorted(mlmode_s9.MODES):
+        if key in WEB_EXCLUDE:
+            continue
         checks += verify_single(mods, key, mls9txt.build_mode(key).lines)
     for key in EXTRA_422:
         if key in mods:
